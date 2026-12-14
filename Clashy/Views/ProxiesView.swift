@@ -1,0 +1,237 @@
+import SwiftUI
+
+private enum ProxyLayout: String {
+    case lines, cards
+
+    var columns: [GridItem] {
+        switch self {
+        case .lines: [GridItem(.flexible())]
+        case .cards: [GridItem(.adaptive(minimum: 162, maximum: 162), spacing: 10)]
+        }
+    }
+}
+
+struct ProxiesView: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("proxy_layout") private var layout = ProxyLayout.lines
+    @State private var selection: String?
+    @State private var filter = ""
+
+    private var active_group: ProxyGroup? {
+        model.groups.first { $0.id == selection } ?? model.groups.first(where: \.is_selector) ?? model.groups.first
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeading(title: "Proxies", subtitle: "Choose which proxy a selector uses") {
+                Picker("View as", selection: $layout) {
+                    Label("Lines", systemImage: "list.bullet").tag(ProxyLayout.lines)
+                    Label("Cards", systemImage: "square.grid.2x2").tag(ProxyLayout.cards)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .labelStyle(.iconOnly)
+                .fixedSize()
+                .help("Show lines or cards")
+                Button("Refresh", systemImage: "arrow.clockwise") {
+                    Task { await model.refresh_groups() }
+                }
+                .disabled(!model.has_live_core)
+            }
+            if !model.has_live_core {
+                EmptyPage(title: "Mihomo is stopped", icon: "arrow.triangle.branch", message: "Start Mihomo to see your proxy groups.")
+            } else if let group = active_group {
+                HSplitView {
+                    groups_panel(group)
+                        .frame(minWidth: 204, idealWidth: layout == .cards ? 390 : 260)
+                    targets_panel(group)
+                        .frame(minWidth: 275, maxWidth: .infinity)
+                }
+                .background(.background)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.09)) }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 24)
+            } else {
+                EmptyPage(title: "No proxy groups", icon: "arrow.triangle.branch",
+                          message: "The active configuration has no proxy groups.")
+            }
+        }
+        .onChange(of: active_group?.id) { filter = "" }
+    }
+
+    private func groups_panel(_ current: ProxyGroup) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Groups").font(.headline)
+                Spacer()
+                Text(model.groups.count, format: .number).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .frame(height: 56)
+            .padding(.horizontal, 16)
+            Divider()
+            items {
+                ForEach(model.groups) { group in
+                    ProxyItem(layout: layout, name: group.name, type: group.type,
+                              target: group.now, selected: group.id == current.id) {
+                        selection = group.id
+                    }
+                }
+            }
+        }
+        .background(.primary.opacity(0.025))
+    }
+
+    private func targets_panel(_ group: ProxyGroup) -> some View {
+        let all = group.all ?? []
+        let targets = filter.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(filter) }
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(group.name).font(.headline)
+                    if let target = group.now, !target.isEmpty {
+                        Text("Current · \(target)").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text(group.type).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .help(group.is_selector ? group.name : "\(group.name) · Managed by Mihomo")
+                Spacer(minLength: 0)
+                FilterField(title: "Filter proxies", text: $filter, width: 142)
+            }
+            .frame(height: 56)
+            .padding(.horizontal, 12)
+            Divider()
+            if targets.isEmpty {
+                EmptyPage(title: filter.isEmpty ? "No proxies" : "No matching proxies", icon: "magnifyingglass",
+                          message: filter.isEmpty ? "This group has no targets." : "Try another name.")
+            } else {
+                items {
+                    ForEach(targets.enumerated(), id: \.offset) { _, name in
+                        ProxyItem(layout: layout, name: name, type: model.proxy_types[name] ?? "Proxy",
+                                  target: nil, selected: group.now == name, action: group.is_selector ? {
+                                      Task { await model.choose_proxy(name, group: group) }
+                                  } : nil)
+                    }
+                }
+                .id(group.id)
+            }
+        }
+    }
+
+    private func items(@ViewBuilder content: () -> some View) -> some View {
+        ScrollView {
+            LazyVGrid(columns: layout.columns, spacing: layout == .cards ? 10 : 4) {
+                content()
+            }
+            .padding(10)
+        }
+    }
+}
+
+private struct ProxyItem: View {
+    let layout: ProxyLayout
+    let name: String
+    let type: String
+    let target: String?
+    let selected: Bool
+    let action: (() -> Void)?
+    @State private var hovered = false
+
+    private var detail: String {
+        if let target, !target.isEmpty { return target }
+        return type
+    }
+
+    var body: some View {
+        Group {
+            if let action {
+                Button(action: action) { label }
+                    .buttonStyle(.plain)
+                    .onHover { hovered = $0 }
+            } else {
+                label
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help([name, type, target].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    private var label: some View {
+        let card = layout == .cards
+        let shape = RoundedRectangle(cornerRadius: card ? 11 : 8, style: .continuous)
+        return Group {
+            if card {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(type).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        indicator
+                    }
+                    title.lineLimit(target == nil ? 2 : 1)
+                    if target != nil { subtitle }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                HStack(spacing: 11) {
+                    indicator
+                    VStack(alignment: .leading, spacing: 3) {
+                        title.lineLimit(1)
+                        subtitle
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, card ? 10 : 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: card ? 88 : 52)
+        .background {
+            if card { shape.fill(.background) }
+            if selected { shape.fill(.blue.opacity(hovered ? 0.18 : 0.12)) }
+            else if hovered { shape.fill(.primary.opacity(0.05)) }
+        }
+        .overlay {
+            shape.strokeBorder(selected ? Color.blue.opacity(0.6) : .primary.opacity(card ? 0.12 : 0))
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var title: some View {
+        Text(name).font(.system(size: 14, weight: .medium)).truncationMode(.middle)
+    }
+
+    private var subtitle: some View {
+        ViewThatFits(in: .horizontal) {
+            if layout == .lines, target != nil {
+                HStack(spacing: 4) {
+                    Text(type)
+                    target_label
+                }
+                .fixedSize()
+            }
+            target_label
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+    }
+
+    private var target_label: some View {
+        HStack(spacing: 4) {
+            if target != nil {
+                Image(systemName: "arrow.turn.down.right").accessibilityLabel("Current target")
+            }
+            Text(detail).lineLimit(1).truncationMode(.middle)
+        }
+    }
+
+    private var indicator: some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : (target == nil ? "circle" : "arrow.triangle.branch"))
+            .font(.system(size: 16))
+            .foregroundStyle(selected ? Color.blue : .secondary.opacity(0.65))
+            .accessibilityHidden(true)
+    }
+}

@@ -1,0 +1,175 @@
+import AppKit
+import SwiftUI
+
+@main
+enum ClashyEntry {
+    @MainActor static func main() {
+        umask(0o077)
+        let arguments = CommandLine.arguments
+        switch arguments.dropFirst().first {
+        case "--compile-config" where arguments.count == 4:
+            exit(Helper.compile(input: arguments[2], output: arguments[3]))
+        case "--supervise-mihomo" where arguments.count == 5:
+            exit(Helper.supervise(executable: arguments[2], directory: arguments[3], config: arguments[4]))
+        default:
+            ClashyApp.main()
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+    lazy var menu_bar = MenuBarController(model: model)
+    private var dock_update_pending = false
+    private var terminating = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NotificationCenter.default.addObserver(self, selector: #selector(window_will_close),
+                                               name: NSWindow.willCloseNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(window_became_key),
+                                               name: NSWindow.didBecomeKeyNotification, object: nil)
+        Task { await present_notices() }
+        Task { await menu_bar.observe_status() }
+        Task { await model.launch() }
+    }
+
+    // One presenter for all scenes, including sheets and menu-bar-only sessions.
+    private func present_notices() async {
+        for await notice in model.notices {
+            let alert = NSAlert()
+            alert.messageText = notice.title
+            alert.informativeText = notice.message
+            let parent = NSApp.keyWindow ?? NSApp.mainWindow
+                ?? NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain }
+            if var window = parent, window.isVisible {
+                while let sheet = window.attachedSheet { window = sheet }
+                await alert.beginSheetModal(for: window)
+            } else {
+                NSApp.activate()
+                alert.runModal()
+            }
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { model.refresh_login_status() }
+    }
+
+    func update_dock_visibility() {
+        guard !dock_update_pending else { return }
+        dock_update_pending = true
+        // Changing the activation policy during a SwiftUI window update can reenter the scene graph.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            dock_update_pending = false
+            apply_dock_visibility()
+        }
+    }
+
+    private func apply_dock_visibility() {
+        let visible = NSApp.windows.contains { $0.isVisible && $0.canBecomeKey && !$0.isFloatingPanel }
+        let hide = model.settings.show_menu_bar && model.settings.hide_dock_when_closed && !visible
+        let policy: NSApplication.ActivationPolicy = hide ? .accessory : .regular
+        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+    }
+
+    @objc private func window_will_close(_ notification: Notification) {
+        update_dock_visibility()
+    }
+
+    @objc private func window_became_key(_ notification: Notification) {
+        update_dock_visibility()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !model.settings.keeps_running_without_windows
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !terminating else { return .terminateLater }
+        terminating = true
+        Task {
+            let ready = await model.shutdown()
+            terminating = false
+            if !ready { NSApp.activate() }
+            sender.reply(toApplicationShouldTerminate: ready)
+        }
+        return .terminateLater
+    }
+}
+
+struct ClashyApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    var body: some Scene {
+        Window("Clashy", id: "main") {
+            ClashyWindowContent(delegate: delegate) {
+                WorkspaceView()
+                    .frame(minWidth: 780, minHeight: 535)
+            }
+        }
+        .defaultSize(width: 1040, height: 700)
+        .defaultLaunchBehavior(.presented)
+        .commands {
+            MihomoCommands(model: delegate.model)
+        }
+
+        Settings {
+            ClashyWindowContent(delegate: delegate) {
+                SettingsView()
+            }
+        }
+    }
+}
+
+private struct ClashyWindowContent<Content: View>: View {
+    @Environment(\.openWindow) private var open_window
+    @Environment(\.openSettings) private var open_settings
+
+    let delegate: AppDelegate
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let settings = delegate.model.settings
+        content
+            .environment(delegate.model)
+            .tint(.blue)
+            .preferredColorScheme(settings.appearance.color_scheme)
+            .onAppear {
+                delegate.menu_bar.open_window = open_window
+                delegate.menu_bar.open_settings = open_settings
+            }
+            .onChange(of: settings.show_menu_bar && settings.hide_dock_when_closed) {
+                delegate.update_dock_visibility()
+            }
+    }
+}
+
+private extension Appearance {
+    var color_scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+private struct MihomoCommands: Commands {
+    let model: AppModel
+
+    var body: some Commands {
+        CommandMenu("Mihomo") {
+            Button(model.has_live_core ? "Stop Mihomo" : "Start Mihomo") {
+                Task { await model.toggle_core() }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(model.is_busy || !model.ready_to_start)
+            Button(model.system_proxy_on ? "Turn Off System Proxy" : "Turn On System Proxy") {
+                Task { await model.toggle_system_proxy() }
+            }
+            .disabled(!model.can_change_proxy)
+        }
+    }
+}

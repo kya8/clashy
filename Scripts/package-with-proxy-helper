@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+umask 022
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    printf '%s\n' "Usage: $0 SIGNING_IDENTITY [KEYCHAIN_PATH]" >&2
+    exit 2
+fi
+identity=$1
+case "$identity" in
+    ''|-) printf '%s\n' 'Use a persistent certificate-backed code-signing identity.' >&2; exit 2 ;;
+esac
+if [ "$#" -eq 2 ]; then
+    set -- --keychain "$2"
+else
+    set --
+fi
+
+project=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$project"
+arch=$(uname -m)
+libyaml_prefix=${LIBYAML_PREFIX:-$(brew --prefix libyaml)}
+out="$project/build/proxy-helper-release"
+destination="$out/clashy.app"
+mkdir -p "$out"
+xcodebuild -project Clashy.xcodeproj -scheme Clashy -configuration Release \
+    -derivedDataPath "$out/DerivedData" -destination "platform=macOS,arch=$arch" \
+    "LIBYAML_PREFIX=$libyaml_prefix" build
+stage=$(mktemp -d "$out/.package.XXXXXX")
+cleanup() {
+    if [ -e "$stage/previous.app" ] && [ ! -e "$destination" ]; then
+        mv "$stage/previous.app" "$destination" || return
+    fi
+    rm -rf "$stage"
+}
+trap cleanup EXIT
+app="$stage/clashy.app"
+helper="$app/Contents/Helpers/io.kya8.clashy.proxy-helper"
+/usr/bin/ditto "$out/DerivedData/Build/Products/Release/clashy.app" "$app"
+mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/ProxyHelper"
+xcrun swiftc -parse-as-library -swift-version 6 -O -target "$arch-apple-macos27.0" \
+    -module-cache-path "$out/ModuleCache" \
+    Clashy/Core/ClashyError.swift Clashy/Core/IPPrefix.swift Clashy/Core/ProxyPreferences.swift \
+    Clashy/Core/ProxyHelperProtocol.swift ProxyHelper/ProxyHelperMain.swift -o "$helper"
+/usr/bin/install -m 755 ProxyHelper/manage "$app/Contents/Resources/ProxyHelper/manage"
+chmod -R a+rX "$app"
+/usr/bin/codesign --force --sign "$identity" "$@" --identifier io.kya8.clashy.proxy-helper \
+    --options runtime --timestamp=none "$helper"
+/usr/bin/codesign --force --sign "$identity" "$@" --options runtime --timestamp=none \
+    --entitlements Support/Clashy.entitlements "$app"
+/usr/bin/codesign --verify --deep --strict "$app"
+"$helper" --verify-app "$app"
+if [ -e "$destination" ]; then mv "$destination" "$stage/previous.app"; fi
+mv "$app" "$destination"
+printf '\n%s\n' "Packaged $destination"

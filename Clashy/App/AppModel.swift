@@ -1,0 +1,701 @@
+import AppKit
+import Foundation
+import Observation
+import ServiceManagement
+
+enum WorkspaceSection: String, CaseIterable, Identifiable {
+    case overview, proxies, subscriptions, mihomo, rules, connections, logs
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .overview: "square.grid.2x2"
+        case .proxies: "arrow.triangle.branch"
+        case .subscriptions: "tray"
+        case .mihomo: "slider.horizontal.3"
+        case .rules: "list.bullet.rectangle"
+        case .connections: "point.3.connected.trianglepath.dotted"
+        case .logs: "terminal"
+        }
+    }
+}
+
+enum CorePhase: String {
+    case stopped = "Stopped"
+    case starting = "Starting"
+    case running = "Running"
+    case stopping = "Stopping"
+}
+
+struct AppNotice: Sendable {
+    let title: String
+    let message: String
+}
+
+@MainActor @Observable
+final class AppModel {
+    private(set) var saved = SavedState()
+    private(set) var phase = CorePhase.stopped
+    private(set) var is_busy = false
+    private(set) var system_proxy_on = false
+    private(set) var version: String?
+    private(set) var status: CoreStatus?
+    private(set) var groups: [ProxyGroup] = []
+    private(set) var proxy_types: [String: String] = [:]
+    private var groups_revision = 0
+    private(set) var rule_count: Int?
+    private(set) var rules_revision = 0
+    private(set) var connections: [Connection] = []
+    private var connection_sample_time: ContinuousClock.Instant?
+    private(set) var downloaded: Int64 = 0
+    private(set) var uploaded: Int64 = 0
+    private(set) var traffic = TrafficSample(up: 0, down: 0)
+    private(set) var logs: [LogEntry] = []
+    private(set) var live_error: String?
+    private(set) var login_status = SMAppService.Status.notRegistered
+    private(set) var active_name: String?
+    private(set) var storage_available = false
+    var selection = WorkspaceSection.overview
+    private let notice_channel = AsyncStream.makeStream(of: AppNotice.self)
+    var notices: AsyncStream<AppNotice> { notice_channel.stream }
+
+    private let files: AppFiles
+    private let system_proxy: SystemProxy
+    private var runtime: Runtime?
+    private var jobs: [Task<Void, Never>] = []
+    private var output_job: Task<Void, Never>?
+    private var shutting_down = false
+
+    private struct Runtime {
+        let process: CoreProcess
+        let api: MihomoAPI
+        var yaml: String
+    }
+
+    var settings: Preferences { saved.settings }
+    var ready_to_start: Bool {
+        storage_available && settings.executable_path != nil && saved.active != nil
+    }
+    var has_live_core: Bool { phase == .running }
+    var can_change_proxy: Bool { has_live_core || system_proxy_on }
+
+    init(files: AppFiles = .standard) {
+        self.files = files
+        system_proxy = SystemProxy(recovery_file: files.proxy_recovery)
+        system_proxy_on = system_proxy.has_pending_changes
+        do {
+            try files.prepare()
+            saved = try files.read_state()
+            storage_available = true
+        } catch {
+            present("Couldn’t open Clashy’s data", error)
+        }
+        refresh_login_status()
+    }
+
+    func launch() async {
+        if system_proxy_on {
+            await perform("Couldn’t restore the system proxy") { try await restore_system_proxy() }
+        }
+        if settings.start_core_on_launch && ready_to_start && !system_proxy_on {
+            await toggle_core()
+        }
+    }
+
+    func toggle_core() async {
+        switch phase {
+        case .stopped:
+            await perform("Couldn’t start Mihomo") { try await start() }
+        case .running:
+            await perform("Couldn’t stop Mihomo") { try await stop() }
+        case .starting, .stopping:
+            break
+        }
+    }
+
+    func toggle_system_proxy() async {
+        await perform("Couldn’t change the system proxy") {
+            if system_proxy_on {
+                try await restore_system_proxy()
+            } else if let status, has_live_core {
+                try await enable_system_proxy(status)
+            }
+        }
+    }
+
+    func shutdown() async -> Bool {
+        shutting_down = true
+        while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
+        do {
+            try await stop()
+            system_proxy.release_authorization()
+            return true
+        } catch {
+            shutting_down = false
+            present("Couldn’t restore the system proxy", error)
+            return false
+        }
+    }
+
+    func choose_binary() {
+        guard !is_busy, !shutting_down else { return }
+        let panel = NSOpenPanel()
+        panel.message = "Choose the Mihomo executable for this Mac."
+        panel.prompt = "Choose Mihomo"
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard FileManager.default.isExecutableFile(atPath: url.path) else {
+            present("Mihomo binary", ClashyError("The selected file is not executable."))
+            return
+        }
+        change_preferences { $0.executable_path = url.path }
+    }
+
+    func change_preferences(_ change: (inout Preferences) -> Void) {
+        guard !shutting_down, storage_available else { return }
+        var candidate = saved
+        change(&candidate.settings)
+        guard candidate.settings != saved.settings else { return }
+        do { try commit(candidate) } catch { present("Couldn’t save settings", error) }
+    }
+
+    func refresh_login_status() {
+        let status = SMAppService.mainApp.status
+        if login_status != status { login_status = status }
+    }
+
+    func set_launch_at_login(_ enabled: Bool) {
+        guard !shutting_down else { return }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            present("Couldn’t change Launch at Login", error)
+        }
+        refresh_login_status()
+    }
+
+    func save_overrides(_ overrides: CoreOverrides) async -> Bool {
+        await perform("Couldn’t apply Mihomo settings") {
+            var candidate = saved
+            candidate.settings.overrides = overrides
+            try await apply(candidate)
+        }
+    }
+
+    func save_proxy_bypasses(_ bypasses: [String]) async -> Bool {
+        await perform("Couldn’t apply system proxy bypasses") {
+            try ProxyBypasses.validate(bypasses)
+            guard bypasses != settings.bypasses else { return }
+            let previous = settings.bypasses
+            var candidate = saved
+            candidate.settings.system_proxy_bypasses = bypasses == ProxyBypasses.defaults ? nil : bypasses
+            guard system_proxy_on, has_live_core, let status else {
+                try commit(candidate)
+                return
+            }
+            try await restore_system_proxy()
+            do {
+                try await enable_system_proxy(status, bypasses: bypasses)
+                try commit_configuration(candidate)
+            } catch {
+                do {
+                    try await restore_system_proxy()
+                    try await enable_system_proxy(status, bypasses: previous)
+                } catch let rollback {
+                    throw ClashyError("\(error.localizedDescription) Restoring the previous proxy also failed. \(rollback.localizedDescription)")
+                }
+                throw error
+            }
+        }
+    }
+
+    func save_overwrite(_ overwrite: ConfigOverwrite) async -> Bool {
+        await perform("Couldn’t apply the configuration overwrite") {
+            var candidate = saved
+            candidate.settings.overwrite = overwrite
+            try await apply(candidate)
+        }
+    }
+
+    func save_subscription(id: UUID?, name: String, link: String) async -> Bool {
+        await perform("Couldn’t save the subscription") {
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw ClashyError("Enter a name for the subscription.") }
+            let url = try SubscriptionDownload.url(from: link)
+            let old = saved.subscriptions.first(where: { $0.id == id })
+            if var renamed = old, renamed.url == url {
+                renamed.name = name
+                var candidate = saved
+                candidate.subscriptions = candidate.subscriptions.map { $0.id == id ? renamed : $0 }
+                try commit(candidate)
+                return
+            }
+            let yaml = try await SubscriptionDownload.fetch(url)
+            let updated = Subscription(id: old?.id ?? UUID(), name: name, url: url)
+            try await install_subscription(updated, yaml: yaml, replacing: old)
+        }
+    }
+
+    func refresh_subscription(_ subscription: Subscription) async {
+        await perform("Couldn’t refresh the subscription") {
+            guard let old = saved.subscriptions.first(where: { $0.id == subscription.id }) else { return }
+            let yaml = try await SubscriptionDownload.fetch(old.url)
+            var updated = old
+            updated.revision = UUID()
+            updated.updated_at = .now
+            try await install_subscription(updated, yaml: yaml, replacing: old)
+        }
+    }
+
+    func activate_subscription(_ id: UUID) async {
+        await perform("Couldn’t activate the subscription") {
+            guard saved.subscriptions.contains(where: { $0.id == id }), saved.active_id != id else { return }
+            var candidate = saved
+            candidate.active_id = id
+            try await apply(candidate)
+        }
+    }
+
+    func delete_subscription(_ id: UUID) async {
+        await perform("Couldn’t remove the subscription") {
+            guard let old = saved.subscriptions.first(where: { $0.id == id }) else { return }
+            var candidate = saved
+            candidate.subscriptions.removeAll { $0.id == id }
+            if candidate.active_id == id {
+                candidate.active_id = candidate.subscriptions.first?.id
+                if candidate.active_id == nil {
+                    try await stop()
+                    try commit_configuration(candidate)
+                } else {
+                    try await apply(candidate)
+                }
+            } else {
+                try commit(candidate)
+            }
+            files.cleanup(old)
+        }
+    }
+
+    func choose_proxy(_ proxy: String, group: ProxyGroup) async {
+        guard group.is_selector, group.now != proxy else { return }
+        await perform("Couldn’t change the selected proxy") {
+            guard let runtime, has_live_core else { return }
+            try await runtime.api.select(proxy, in: group.name)
+            guard self.runtime?.process === runtime.process else { return }
+            groups_revision += 1
+            if let index = groups.firstIndex(where: { $0.id == group.id }) {
+                groups[index].now = proxy
+            }
+        }
+    }
+
+    func close_connection(_ id: String) async {
+        guard let runtime, has_live_core else { return }
+        do {
+            try await runtime.api.close(id)
+            if self.runtime?.process === runtime.process { connections.removeAll { $0.id == id } }
+        } catch {
+            present("Couldn’t close the connection", error)
+        }
+    }
+
+    func refresh_groups() async {
+        guard let runtime, has_live_core else { return }
+        groups_revision += 1
+        let revision = groups_revision
+        do {
+            let next = try await runtime.api.proxies()
+            guard self.runtime?.process === runtime.process, revision == groups_revision else { return }
+            groups = next.groups
+            proxy_types = next.types
+        } catch {
+            if self.runtime?.process === runtime.process { live_error = error.localizedDescription }
+        }
+    }
+
+    func load_rules() async throws -> RuleBrowser {
+        guard let runtime, has_live_core else { throw CancellationError() }
+        let revision = rules_revision
+        let rules = try await runtime.api.rules()
+        try Task.checkCancellation()
+        guard self.runtime?.process === runtime.process, revision == rules_revision else { throw CancellationError() }
+        rule_count = rules.count
+        return RuleBrowser(rules)
+    }
+
+    private func invalidate_rules() {
+        rule_count = nil
+        rules_revision += 1
+    }
+
+    func clear_logs() { logs.removeAll() }
+
+    private func commit(_ proposed: SavedState) throws {
+        try files.save_state(proposed)
+        saved = proposed
+        if has_live_core { active_name = saved.active?.name }
+    }
+
+    // General preferences can change while a configuration transaction awaits
+    // Mihomo or the proxy helper. Only commit the fields owned by that transaction.
+    private func commit_configuration(_ candidate: SavedState) throws {
+        var next = candidate
+        next.settings = saved.settings
+        next.settings.overrides = candidate.settings.overrides
+        next.settings.system_proxy_bypasses = candidate.settings.system_proxy_bypasses
+        if next.settings.overwrite != candidate.settings.overwrite {
+            next.settings.overwrite = candidate.settings.overwrite
+        }
+        try commit(next)
+    }
+
+    private func install_subscription(_ next: Subscription, yaml: String, replacing old: Subscription?) async throws {
+        var candidate = saved
+        if let old, let index = candidate.subscriptions.firstIndex(where: { $0.id == old.id }) {
+            candidate.subscriptions[index] = next
+        } else {
+            candidate.subscriptions.append(next)
+        }
+        if candidate.active_id == nil { candidate.active_id = next.id }
+        try Data(yaml.utf8).write(to: files.cache(next), options: .atomic)
+        do {
+            if candidate.active_id == next.id {
+                try await apply(candidate, upstream: yaml)
+            } else {
+                try commit(candidate)
+            }
+        } catch {
+            files.cleanup(next)
+            throw error
+        }
+        if let old { files.cleanup(old) }
+    }
+
+    private func compile(_ proposed: SavedState, upstream: String? = nil, port: UInt16, secret: String) async throws -> String {
+        let raw: String
+        if let upstream {
+            raw = upstream
+        } else if let active = proposed.active {
+            raw = try String(contentsOf: files.cache(active), encoding: .utf8)
+        } else {
+            raw = #"rules: ["MATCH,DIRECT"]"#
+        }
+        let overwrite = proposed.settings.overwrite
+        let request = ConfigRequest(upstream: raw, script: overwrite.mode == .javascript ? overwrite.script : "",
+                                    overlay: overwrite.mode == .yaml ? overwrite.overlay : nil,
+                                    overrides: proposed.settings.overrides, controller_port: port, secret: secret)
+        return try await CoreProcess.compile(request, using: files)
+    }
+
+    private func apply(_ candidate: SavedState, upstream: String? = nil) async throws {
+        guard let runtime else {
+            _ = try await compile(candidate, upstream: upstream, port: 1, secret: "")
+            try commit_configuration(candidate)
+            return
+        }
+        let yaml = try await compile(candidate, upstream: upstream, port: runtime.api.port, secret: runtime.api.secret)
+        guard self.runtime?.process === runtime.process else { throw ClashyError("Mihomo stopped during the update.") }
+        let old_status = status
+        let proxy_was_enabled = system_proxy_on
+        var reload_attempted = false
+        var did_touch_proxy = false
+        do {
+            reload_attempted = true
+            try await runtime.api.reload(yaml)
+            let current = try await runtime.api.status()
+            guard self.runtime?.process === runtime.process else { throw ClashyError("Mihomo stopped during the update.") }
+            try validate_listener_overrides(candidate.settings.overrides, current)
+            if proxy_was_enabled { try validate_local_proxy_access(current) }
+            if proxy_was_enabled && (
+                current.ports != old_status?.ports ||
+                current.authentication != old_status?.authentication ||
+                current.local_proxy_host != old_status?.local_proxy_host
+            ) {
+                did_touch_proxy = true
+                try await restore_system_proxy()
+                try await enable_system_proxy(current)
+            }
+            try Data(yaml.utf8).write(to: files.config, options: .atomic)
+            try commit_configuration(candidate)
+            self.runtime?.yaml = yaml
+            status = current
+            invalidate_rules()
+            await refresh_groups()
+        } catch {
+            guard reload_attempted, self.runtime?.process === runtime.process else { throw error }
+            do {
+                if did_touch_proxy { try await restore_system_proxy() }
+                try await runtime.api.reload(runtime.yaml)
+                status = try await runtime.api.status()
+                invalidate_rules()
+                try Data(runtime.yaml.utf8).write(to: files.config, options: .atomic)
+                if did_touch_proxy, proxy_was_enabled, let status { try await enable_system_proxy(status) }
+            } catch let rollback {
+                throw ClashyError("\(error.localizedDescription) Restoring the previous configuration also failed. \(rollback.localizedDescription)")
+            }
+            throw error
+        }
+    }
+
+    private func start() async throws {
+        guard let binary = settings.executable_path, saved.active != nil else {
+            throw ClashyError("Choose a Mihomo binary and add a subscription to get started.")
+        }
+        phase = .starting
+        live_error = nil
+        var pending: Runtime?
+        do {
+            if system_proxy_on { try await restore_system_proxy() }
+            let reserved_port = try LoopbackPort()
+            let port = reserved_port.number
+            let secret = UUID().uuidString + UUID().uuidString
+            let yaml = try await compile(saved, port: port, secret: secret)
+            try Data(yaml.utf8).write(to: files.config, options: .atomic)
+            try reserved_port.release()
+            let startup_time = Date.now
+            let process = try CoreProcess(binary: binary, files: files)
+            let api = MihomoAPI(port: port, secret: secret)
+            let new_runtime = Runtime(process: process, api: api, yaml: yaml)
+            pending = new_runtime
+            watch_output(new_runtime)
+            let deadline = ContinuousClock.now + .seconds(45)
+            var handshake: CoreVersion?
+            while process.is_running, ContinuousClock.now < deadline {
+                handshake = try? await api.version()
+                if handshake != nil { break }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            guard let handshake, process.is_running else {
+                let last = logs.last(where: { $0.time >= startup_time })?.message
+                throw ClashyError(last ?? "Mihomo did not open its local controller. Check the Logs view for details.")
+            }
+            let current = try await api.status()
+            try validate_listener_overrides(settings.overrides, current)
+            guard process.is_running else { throw ClashyError("Mihomo exited during startup.") }
+            runtime = new_runtime
+            version = handshake.version
+            status = current
+            active_name = saved.active?.name
+            phase = .running
+            start_observing(new_runtime)
+            await refresh_groups()
+            if settings.enable_proxy_on_start, runtime?.process === process {
+                do { try await enable_system_proxy(current) } catch { present("Couldn’t enable the system proxy", error) }
+            }
+        } catch {
+            pending?.api.invalidate()
+            await pending?.process.stop()
+            try? FileManager.default.removeItem(at: files.config)
+            phase = .stopped
+            throw error
+        }
+    }
+
+    private func stop() async throws {
+        if system_proxy_on { try await restore_system_proxy() }
+        guard let runtime else { return }
+        phase = .stopping
+        detach()
+        await runtime.process.stop()
+        try? FileManager.default.removeItem(at: files.config)
+        phase = .stopped
+    }
+
+    private func detach() {
+        runtime?.api.invalidate()
+        runtime = nil
+        for job in jobs { job.cancel() }
+        jobs.removeAll()
+        version = nil
+        status = nil
+        groups = []
+        proxy_types = [:]
+        invalidate_rules()
+        connections = []
+        connection_sample_time = nil
+        traffic = TrafficSample(up: 0, down: 0)
+        downloaded = 0
+        uploaded = 0
+        active_name = nil
+        live_error = nil
+    }
+
+    private func validate_listener_overrides(_ overrides: CoreOverrides, _ current: CoreStatus) throws {
+        let ports = [
+            ("mixed", overrides.mixed_port, current.mixed_port),
+            ("HTTP", overrides.http_port, current.http_port),
+            ("SOCKS", overrides.socks_port, current.socks_port),
+        ]
+        for (label, requested, running) in ports {
+            if let requested, requested != running {
+                throw ClashyError("Mihomo could not apply the \(label) port \(requested). Check the Logs view for details.")
+            }
+        }
+    }
+
+    private func enable_system_proxy(_ status: CoreStatus, bypasses: [String]? = nil) async throws {
+        guard let process = runtime?.process, process.is_running else {
+            throw ClashyError("Mihomo must be running to enable the system proxy.")
+        }
+        guard let ports = status.ports else {
+            throw ClashyError("Enable a mixed, HTTP, or SOCKS port in Mihomo settings first.")
+        }
+        guard let host = status.local_proxy_host else {
+            throw ClashyError("The configured proxy listens on a specific LAN address. Set bind-address to a loopback address or a wildcard to use the system proxy.")
+        }
+        guard status.authentication?.isEmpty != false else {
+            throw ClashyError("The configured local proxy requires authentication. Remove that requirement or configure the system proxy manually.")
+        }
+        try validate_local_proxy_access(status)
+        defer { system_proxy_on = system_proxy.has_pending_changes }
+        do {
+            try await system_proxy.enable(ports, host: host, bypasses: bypasses ?? settings.bypasses)
+            guard runtime?.process === process, process.is_running else {
+                throw ClashyError("Mihomo stopped while enabling the system proxy.")
+            }
+        } catch {
+            try? await system_proxy.restore()
+            throw error
+        }
+    }
+
+    private func validate_local_proxy_access(_ status: CoreStatus) throws {
+        guard status.ports != nil else {
+            throw ClashyError("Turn off the system proxy before disabling the last proxy port, or keep a mixed port enabled.")
+        }
+        guard let host = status.local_proxy_host else { return }
+        let loopback = host.contains(":") ? "::1" : "127.0.0.1"
+        let allowed = status.lan_allowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? true
+        let denied = status.lan_disallowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? false
+        guard allowed && !denied else {
+            let prefix = loopback == "::1" ? "::1/128" : "127.0.0.1/32"
+            throw ClashyError("Mihomo’s LAN ranges block the system proxy. Allow \(prefix) to use the local listener.")
+        }
+    }
+
+    private func restore_system_proxy() async throws {
+        defer { system_proxy_on = system_proxy.has_pending_changes }
+        try await system_proxy.restore()
+    }
+
+    private func watch_output(_ source: Runtime) {
+        output_job?.cancel()
+        output_job = Task { [weak self] in
+            var partial = Data()
+            for await chunk in source.process.output {
+                guard let self, !Task.isCancelled else { return }
+                partial.append(chunk)
+                var entries: [LogEntry] = []
+                while let end = partial.firstIndex(of: 10) {
+                    let line = String(decoding: partial[..<end], as: UTF8.self)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !line.isEmpty { entries.append(LogEntry(output: line)) }
+                    partial.removeSubrange(...end)
+                }
+                if partial.count > 65_536 { partial.removeAll() }
+                append_logs(entries)
+            }
+            guard let self, !Task.isCancelled else { return }
+            if !partial.isEmpty { append_logs([LogEntry(output: String(decoding: partial, as: UTF8.self))]) }
+            if runtime?.process === source.process {
+                detach()
+                try? FileManager.default.removeItem(at: files.config)
+                phase = .stopping
+                while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
+                defer { phase = .stopped }
+                do {
+                    try await restore_system_proxy()
+                    present("Mihomo stopped", ClashyError("Check the Logs view for details."))
+                } catch {
+                    present("Mihomo stopped and the system proxy is still enabled", error)
+                }
+            }
+        }
+    }
+
+    private func append_logs(_ entries: [LogEntry]) {
+        guard !entries.isEmpty else { return }
+        logs.append(contentsOf: entries)
+        if logs.count > 1_000 { logs.removeFirst(logs.count - 1_000) }
+    }
+
+    private func start_observing(_ source: Runtime) {
+        jobs.append(Task { [weak self] in
+            while !Task.isCancelled {
+                if let self { await refresh_connections(source) }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        })
+        jobs.append(Task { [weak self] in
+            await self?.receive_traffic(source)
+        })
+    }
+
+    private func receive_traffic(_ source: Runtime) async {
+        let decoder = JSONDecoder()
+        while !Task.isCancelled, runtime?.process === source.process {
+            do {
+                let stream = try await source.api.traffic_stream()
+                for try await line in stream.lines {
+                    if Task.isCancelled || runtime?.process !== source.process { return }
+                    if let sample = try? decoder.decode(TrafficSample.self, from: Data(line.utf8)) {
+                        traffic = sample
+                    }
+                }
+            } catch {
+                if !Task.isCancelled { traffic = TrafficSample(up: 0, down: 0) }
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    private func refresh_connections(_ source: Runtime) async {
+        do {
+            let result = try await source.api.connections()
+            guard runtime?.process === source.process else { return }
+            let now = ContinuousClock.now
+            var next = result.connections ?? []
+            if let sample_time = connection_sample_time, !connections.isEmpty, !next.isEmpty {
+                let elapsed = sample_time.duration(to: now).components
+                let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+                let previous = Dictionary(connections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                for index in next.indices {
+                    if let sample = previous[next[index].id] {
+                        next[index].measure_rates(since: sample, over: seconds)
+                    }
+                }
+            }
+            connection_sample_time = now
+            connections = next
+            downloaded = result.downloadTotal
+            uploaded = result.uploadTotal
+            live_error = nil
+        } catch {
+            if runtime?.process === source.process { live_error = error.localizedDescription }
+        }
+    }
+
+    @discardableResult
+    private func perform(_ title: String, _ work: () async throws -> Void) async -> Bool {
+        guard !is_busy, !shutting_down, storage_available else { return false }
+        is_busy = true
+        defer { is_busy = false }
+        do {
+            try await work()
+            return true
+        } catch {
+            present(title, error)
+            return false
+        }
+    }
+
+    private func present(_ title: String, _ error: Error) {
+        notice_channel.continuation.yield(AppNotice(title: title, message: error.localizedDescription))
+    }
+}

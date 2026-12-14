@@ -1,0 +1,57 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+        A00000000000000000000001 = {
+            isa = PBXProject;
+            attributes = {LastSwiftUpdateCheck = 2720; LastUpgradeCheck = 2720;};
+            buildConfigurationList = A00000000000000000000011;
+            developmentRegion = en;
+            hasScannedForEncodings = 0;
+            knownRegions = (en, Base);
+            mainGroup = A00000000000000000000005;
+            preferredProjectObjectVersion = 77;
+            productRefGroup = A00000000000000000000006;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (A00000000000000000000002);
+        };
+        A00000000000000000000002 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A00000000000000000000012;
+            buildPhases = (A00000000000000000000007, A00000000000000000000008, A00000000000000000000009);
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (A00000000000000000000004);
+            name = Clashy;
+            productName = clashy;
+            productReference = A00000000000000000000003;
+            productType = "com.apple.product-type.application";
+        };
+        A00000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = clashy.app; sourceTree = BUILT_PRODUCTS_DIR;};
+        A00000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = Clashy; sourceTree = "<group>";};
+        A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000004, A0000000000000000000000A, A00000000000000000000006); sourceTree = "<group>";};
+        A00000000000000000000006 = {isa = PBXGroup; children = (A00000000000000000000003); name = Products; sourceTree = "<group>";};
+        A00000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+        A00000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+        A00000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+        A0000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Support/Clashy.xcconfig; sourceTree = "<group>";};
+        A00000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000021, A00000000000000000000022); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+        A00000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000023, A00000000000000000000024); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+        A00000000000000000000021 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; CLANG_ANALYZER_NONNULL = YES;}; name = Debug;};
+        A00000000000000000000022 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; CLANG_ANALYZER_NONNULL = YES;}; name = Release;};
+        A00000000000000000000023 = {
+            isa = XCBuildConfiguration; baseConfigurationReference = A0000000000000000000000A;
+            buildSettings = {PRODUCT_NAME = clashy; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES;};
+            name = Debug;
+        };
+        A00000000000000000000024 = {
+            isa = XCBuildConfiguration; baseConfigurationReference = A0000000000000000000000A;
+            buildSettings = {PRODUCT_NAME = clashy; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";};
+            name = Release;
+        };
+    };
+    rootObject = A00000000000000000000001;
+}

@@ -1,0 +1,236 @@
+import SwiftUI
+
+struct WorkspaceView: View {
+    @Environment(AppModel.self) private var model
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var core_edits: CoreDraft?
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    BrandMark(size: 31)
+                    Text("clashy").font(.system(size: 21, weight: .semibold))
+                    Spacer()
+                }
+                .padding(.horizontal, 15)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
+
+                List(selection: Binding<WorkspaceSection?>(
+                    get: { model.selection },
+                    set: { if let selection = $0 { model.selection = selection } }
+                )) {
+                    ForEach(WorkspaceSection.allCases) { section in
+                        Label(section.title, systemImage: section.symbol)
+                            .tag(section)
+                    }
+                }
+                .listStyle(.sidebar)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Divider()
+                    HStack(spacing: 9) {
+                        Circle()
+                            .fill(model.has_live_core ? Color.blue : .secondary.opacity(0.5))
+                            .frame(width: 7, height: 7)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Mihomo").font(.subheadline.weight(.semibold))
+                            Text(model.phase.rawValue).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 2)
+                        SettingsLink {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 15))
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Settings")
+                        .accessibilityLabel("Settings")
+                    }
+                    .accessibilityElement(children: .contain)
+                }
+                .padding([.horizontal, .bottom], 15)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 193, max: 225)
+        } detail: {
+            Group {
+                switch model.selection {
+                case .overview: OverviewView()
+                case .proxies: ProxiesView()
+                case .subscriptions: SubscriptionsView()
+                case .mihomo: CoreSettingsView(edits: $core_edits)
+                case .rules: RulesView()
+                case .connections: ConnectionsView()
+                case .logs: LogsView()
+                }
+            }
+            .background(Color.workspace_background)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        Task { await model.toggle_system_proxy() }
+                    } label: {
+                        Label(model.system_proxy_on ? "System Proxy On" : "System Proxy Off",
+                              systemImage: model.system_proxy_on ? "network.badge.shield.half.filled" : "network")
+                    }
+                    .disabled(!model.can_change_proxy)
+                    .help(model.system_proxy_on ? "Turn off the macOS system proxy" : "Turn on the macOS system proxy")
+                }
+            }
+        }
+    }
+}
+
+struct OverviewView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 17) {
+                hero
+                if !model.ready_to_start { setup }
+                HStack(spacing: 12) {
+                    metric("Download", icon: "arrow.down", value: byte_count(model.traffic.down) + "/s",
+                           detail: byte_count(model.downloaded) + " received")
+                    metric("Upload", icon: "arrow.up", value: byte_count(model.traffic.up) + "/s",
+                           detail: byte_count(model.uploaded) + " sent")
+                    metric("Connections", icon: "point.3.connected.trianglepath.dotted",
+                           value: model.connections.count.formatted(), detail: "Active connections")
+                }
+                HStack(alignment: .top, spacing: 12) {
+                    Surface {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Active Subscription").font(.headline)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(model.saved.active?.name ?? "No subscription")
+                                        .font(.system(size: 15, weight: .medium))
+                                        .lineLimit(1)
+                                    if let date = model.saved.active?.updated_at {
+                                        Text("Updated \(date.formatted(.relative(presentation: .named)))")
+                                            .font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                Button("Manage") { model.selection = .subscriptions }
+                            }
+                        }
+                    }
+                    Surface {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Routing").font(.headline)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(model.status?.mode.title ?? "—")
+                                        .font(.system(size: 15, weight: .medium))
+                                    Text(routing_detail)
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                Button("View Rules") { model.selection = .rules }
+                            }
+                        }
+                    }
+                }
+                if let error = model.live_error {
+                    Label(error, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 1150, alignment: .leading)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            PageHeading(title: "Overview", subtitle: "Mihomo status and traffic") {}
+                .background(Color.workspace_background)
+        }
+    }
+
+    private var routing_detail: String {
+        guard model.has_live_core else { return "Mihomo is stopped" }
+        if let count = model.rule_count { return "\(count.formatted()) rules" }
+        return "\(model.groups.count.formatted()) proxy groups"
+    }
+
+    private var hero: some View {
+        Surface(padding: 20) {
+            HStack(spacing: 15) {
+                BrandMark(size: 51)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 9) {
+                        Text("Mihomo").font(.system(size: 20, weight: .semibold))
+                        StatusPill(title: model.phase.rawValue, color: model.has_live_core ? .blue : .secondary)
+                    }
+                    Text(model.version.map { "Version \($0)" } ?? model.saved.active?.name ?? "Local proxy engine")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 12)
+                if model.has_live_core || model.system_proxy_on {
+                    Toggle("System Proxy", isOn: Binding(
+                        get: { model.system_proxy_on },
+                        set: { enabled in
+                            if enabled != model.system_proxy_on {
+                                Task { await model.toggle_system_proxy() }
+                            }
+                        }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(!model.can_change_proxy)
+                    Divider().frame(height: 26)
+                }
+                if model.phase == .starting || model.phase == .stopping {
+                    ProgressView().controlSize(.small)
+                }
+                Button {
+                    Task { await model.toggle_core() }
+                } label: {
+                    Label(model.has_live_core ? "Stop Mihomo" : "Start Mihomo",
+                          systemImage: model.has_live_core ? "stop.fill" : "play.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!model.ready_to_start)
+            }
+        }
+    }
+
+    private var setup: some View {
+        Surface {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Get Started").font(.headline)
+                HStack(spacing: 9) {
+                    Label("Mihomo executable", systemImage: model.settings.executable_path == nil ? "circle" : "checkmark.circle.fill")
+                        .symbolRenderingMode(.hierarchical)
+                    Spacer()
+                    if model.settings.executable_path == nil {
+                        Button("Choose Binary…") { model.choose_binary() }
+                    }
+                }
+                Divider()
+                HStack(spacing: 9) {
+                    Label("Subscription", systemImage: model.saved.active == nil ? "circle" : "checkmark.circle.fill")
+                        .symbolRenderingMode(.hierarchical)
+                    Spacer()
+                    if model.saved.active == nil {
+                        Button("Open Subscriptions") { model.selection = .subscriptions }
+                    }
+                }
+            }
+        }
+        .disabled(!model.storage_available)
+    }
+
+    private func metric(_ title: String, icon: String, value: String, detail: String) -> some View {
+        Surface {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(title, systemImage: icon).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Text(value).font(.system(size: 23, weight: .semibold, design: .rounded))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

@@ -1,0 +1,4 @@
+module CYAML [system] {
+    header "shim.h"
+    export *
+}
