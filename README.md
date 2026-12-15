@@ -1,10 +1,15 @@
-# clashy
+# Intro
 
-A native SwiftUI client for Clash on macOS 27 and later.
+Clashy is a native SwiftUI client for Clash on macOS 27 and later.
 
 ![Screenshot](doc/image/clashy-main.png)
 
-## Getting started
+# Download
+
+Download pre-built app bundle from [GitHub release](
+https://github.com/kya8/clashy/releases/latest).
+
+# Getting started
 
 Clashy does not come with a bundled clash core, so you need to bring your own.
 
@@ -22,7 +27,7 @@ lets you skip repeated prompts.
 [Usage guide](doc/usage.md) · [Build and packaging](doc/development.md)
 
 > [!NOTE]
-> The pre-built app bundle is currently self-signed, meaning macOS might refuse
+> The pre-built app bundle for macOS is self-signed, meaning macOS might refuse
 > to run the app by default. You may need to explicitly allow it, or simply
 > remove xattrs on the downloaded bundle.
 
