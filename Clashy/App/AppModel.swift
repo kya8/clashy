@@ -23,6 +23,7 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
 
 enum CorePhase: String {
     case stopped = "Stopped"
+    case failed = "Failed"
     case starting = "Starting"
     case running = "Running"
     case stopping = "Stopping"
@@ -105,7 +106,7 @@ final class AppModel {
 
     func toggle_core() async {
         switch phase {
-        case .stopped:
+        case .stopped, .failed:
             await perform("Couldn’t start Mihomo") { try await start() }
         case .running:
             await perform("Couldn’t stop Mihomo") { try await stop() }
@@ -509,7 +510,7 @@ final class AppModel {
             pending?.api.invalidate()
             await pending?.process.stop()
             try? FileManager.default.removeItem(at: files.config)
-            phase = .stopped
+            phase = .failed
             throw error
         }
     }
@@ -632,7 +633,7 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: files.config)
                 phase = .stopping
                 while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
-                defer { phase = .stopped }
+                defer { phase = .failed }
                 do {
                     try await restore_system_proxy()
                     present("Mihomo stopped", ClashyError("Check the Logs view for details."))

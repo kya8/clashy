@@ -32,7 +32,7 @@ struct WorkspaceView: View {
                     Divider()
                     HStack(spacing: 9) {
                         Circle()
-                            .fill(model.has_live_core ? Color.blue : .secondary.opacity(0.5))
+                            .fill(status_color)
                             .frame(width: 7, height: 7)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Mihomo").font(.subheadline.weight(.semibold))
@@ -100,6 +100,15 @@ struct WorkspaceView: View {
                 }
             }
         )
+    }
+
+    private var status_color: Color {
+        switch model.phase {
+        case .running: model.live_error == nil ? .green : .orange
+        case .failed: .red
+        case .stopped: model.system_proxy_on ? .orange : .gray
+        case .starting, .stopping: .gray
+        }
     }
 
     private var proxy_button: some View {
