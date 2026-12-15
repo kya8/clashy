@@ -21,7 +21,7 @@ if [[ -e .git ]]; then
     if [[ $CLASHY_FULL_BUILD == YES ]]; then
         version=$(git describe --always --match 'v[0-9]*.[0-9]*.[0-9]*')
         # macOS expects a numeric bundle version even for builds between tags.
-        if [[ $version =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-|$) ]]; then
+        if [[ $version =~ ^v([0-9]+\.[0-9]+\.[0-9]+) ]]; then
             short_version=${BASH_REMATCH[1]}
         fi
     else

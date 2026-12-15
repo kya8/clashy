@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-# Only annotated tags have a tag object. Match the entire ref name after refs/tags/.
+# Only annotated tags with a vX.Y.Z prefix qualify. Keep the full tag name.
 tags=$(git for-each-ref --points-at="$GITHUB_SHA" \
   --format='%(objecttype) %(refname:strip=2)' refs/tags |
-  awk '$1 == "tag" && $2 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print $2 }')
+  awk '$1 == "tag" && $2 ~ /^v[0-9]+\.[0-9]+\.[0-9]+/ { print $2 }')
 
 case "$tags" in
   '')

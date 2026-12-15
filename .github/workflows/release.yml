@@ -53,13 +53,15 @@ jobs:
         run: |
           app=build/proxy-helper-release/clashy.app
           test "$(plutil -extract ClashyVersion raw "$app/Contents/Info.plist")" = "$TAG"
-          archive="clashy-$TAG-macos-arm64.zip"
+          # Slashes separate paths and gh treats # as an asset label separator.
+          archive="clashy-${TAG//[\/#]/-}-macos-arm64.zip"
           ditto -c -k --keepParent "$app" "$archive"
 
           # A release may have appeared or the tag may have moved during signing.
           tag=$(.github/scripts/release-tag)
           if [[ -z "$tag" ]]; then exit 0; fi
-          remote=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+          encoded_tag=$(jq -rn --arg tag "$TAG" '$tag | @uri')
+          remote=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$encoded_tag" --jq '.object.sha')
           if [[ "$tag" != "$TAG" || "$remote" != "$(git rev-parse "refs/tags/$TAG")" ]]; then
             echo "::error::The release tag changed during the build."
             exit 1
