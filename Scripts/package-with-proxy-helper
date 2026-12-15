@@ -16,7 +16,7 @@ else
     set --
 fi
 
-project=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+project=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$project"
 arch=$(uname -m)
 libyaml_prefix=${LIBYAML_PREFIX:-$(brew --prefix libyaml)}
@@ -25,7 +25,7 @@ destination="$out/clashy.app"
 mkdir -p "$out"
 xcodebuild -project Clashy.xcodeproj -scheme Clashy -configuration Release \
     -derivedDataPath "$out/DerivedData" -destination "platform=macOS,arch=$arch" \
-    "LIBYAML_PREFIX=$libyaml_prefix" build
+    "ARCHS=$arch" "LIBYAML_PREFIX=$libyaml_prefix" build
 stage=$(mktemp -d "$out/.package.XXXXXX")
 cleanup() {
     if [ -e "$stage/previous.app" ] && [ ! -e "$destination" ]; then

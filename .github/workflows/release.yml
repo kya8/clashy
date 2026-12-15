@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    branches: [release]
+
+permissions:
+  # Listing drafts requires push access, even for the eligibility check.
+  contents: write
+
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.deleted == false
+    runs-on: xcode-27
+    environment:
+      name: release
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.after }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the pushed commit and existing releases
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(.github/scripts/release-tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Install libyaml
+        if: steps.check.outputs.tag != ''
+        run: brew install libyaml
+
+      - name: Build and sign the app and privileged helper
+        if: steps.check.outputs.tag != ''
+        env:
+          SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: .github/scripts/sign-release
+
+      - name: Publish the signed bundle
+        if: steps.check.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          app=build/proxy-helper-release/clashy.app
+          archive="clashy-$TAG-macos-arm64.zip"
+          ditto -c -k --keepParent "$app" "$archive"
+
+          # A release may have appeared or the tag may have moved during signing.
+          tag=$(.github/scripts/release-tag)
+          if [[ -z "$tag" ]]; then exit 0; fi
+          remote=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+          if [[ "$tag" != "$TAG" || "$remote" != "$(git rev-parse "refs/tags/$TAG")" ]]; then
+            echo "::error::The release tag changed during the build."
+            exit 1
+          fi
+          gh release create "$TAG" "$archive" --verify-tag --title "$TAG" --notes-from-tag

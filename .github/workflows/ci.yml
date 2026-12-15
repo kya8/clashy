@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.deleted != true
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install libyaml
+        run: brew install libyaml
+
+      - name: Build unsigned app without the privileged helper
+        run: |
+          xcodebuild -project Clashy.xcodeproj -scheme Clashy \
+            -configuration Release -derivedDataPath build/ci \
+            -destination 'platform=macOS,arch=arm64' ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            LIBYAML_PREFIX="$(brew --prefix libyaml)" build
+          app=build/ci/Build/Products/Release/clashy.app
+          test "$(lipo -archs "$app/Contents/MacOS/clashy")" = arm64
+          test ! -e "$app/Contents/Helpers/io.kya8.clashy.proxy-helper"
+          ditto -c -k --keepParent "$app" clashy-macos-arm64-unsigned.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: clashy-macos-arm64-unsigned.zip
+          archive: false
+          if-no-files-found: error
