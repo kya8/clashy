@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SubscriptionsView: View {
@@ -18,7 +19,7 @@ struct SubscriptionsView: View {
             }
             if model.saved.subscriptions.isEmpty {
                 EmptyPage(title: "No subscriptions", icon: "tray",
-                          message: "Add a subscription URL to download your first configuration.")
+                          message: "Add a subscription URL or choose a local YAML file.")
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
@@ -43,12 +44,14 @@ struct SubscriptionsView: View {
                 Task { await model.delete_subscription(subscription.id) }
             }
         } message: { subscription in
-            Text("Remove “\(subscription.name)” and its downloaded configuration?")
+            Text("Remove “\(subscription.name)” and its cached configuration?")
         }
     }
 
     private func subscription_row(_ subscription: Subscription) -> some View {
         let is_active = model.saved.active_id == subscription.id
+        let source = subscription.url.isFileURL ? subscription.url.lastPathComponent : subscription.url.host() ?? ""
+        let updated = subscription.updated_at.formatted(.relative(presentation: .named))
         return Surface(padding: 15) {
             HStack(spacing: 12) {
                 Image(systemName: "doc.text")
@@ -61,7 +64,7 @@ struct SubscriptionsView: View {
                         Text(subscription.name).font(.headline).lineLimit(1)
                         if is_active { StatusPill(title: "Active", color: .blue) }
                     }
-                    Text("\(subscription.url.host() ?? "Subscription") · Updated \(subscription.updated_at.formatted(.relative(presentation: .named)))")
+                    Text("\(source) · Updated \(updated)")
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
@@ -119,15 +122,21 @@ struct SubscriptionEditor: View {
                 .font(.title2.weight(.semibold))
             Form {
                 TextField("Name", text: $draft.name, prompt: Text("My subscription"))
-                TextField("URL", text: $draft.link, prompt: Text("https://"))
-                    .autocorrectionDisabled()
+                LabeledContent("URL") {
+                    HStack(spacing: 8) {
+                        TextField("Subscription URL", text: $draft.link, prompt: Text("https://… or file:///…"))
+                            .labelsHidden()
+                            .autocorrectionDisabled()
+                        Button("Choose File…") { choose_file() }
+                    }
+                }
             }
             .allowsHitTesting(!model.is_busy)
             HStack {
                 Spacer()
                 if model.is_busy { ProgressView().controlSize(.small) }
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(draft.subscription_id == nil ? "Download" : "Save") {
+                Button(draft.subscription_id == nil ? "Add" : "Save") {
                     Task {
                         if await model.save_subscription(id: draft.subscription_id, name: draft.name, link: draft.link) {
                             dismiss()
@@ -143,5 +152,14 @@ struct SubscriptionEditor: View {
         .padding(22)
         .frame(width: 470)
         .interactiveDismissDisabled(model.is_busy)
+    }
+
+    private func choose_file() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a YAML configuration to copy into Clashy."
+        panel.prompt = "Choose"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        draft.link = url.absoluteString
+        if draft.name.isEmpty { draft.name = url.deletingPathExtension().lastPathComponent }
     }
 }

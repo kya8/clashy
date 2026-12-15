@@ -101,17 +101,46 @@ struct AppFiles: Sendable {
 }
 
 enum SubscriptionDownload {
+    private static let limit = 16 * 1024 * 1024
+
     static func url(from input: String) throws -> URL {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: value),
-              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              let host = url.host(), !host.isEmpty else {
-            throw ClashyError("Enter a complete HTTP or HTTPS subscription URL.")
+        if let url = URL(string: value) {
+            if url.isFileURL {
+                guard value.lowercased().hasPrefix("file://"),
+                      ["", "localhost"].contains(url.host()?.lowercased() ?? ""),
+                      url.user() == nil, url.password() == nil, url.port == nil,
+                      url.query() == nil, url.fragment() == nil,
+                      url.path().hasPrefix("/") else {
+                    throw ClashyError("Use a local file URL such as file:///Users/me/config.yaml.")
+                }
+                return url
+            }
+            if ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+               let host = url.host(), !host.isEmpty { return url }
         }
-        return url
+        throw ClashyError("Enter a complete HTTP, HTTPS, or local file URL.")
     }
 
-    static func fetch(_ url: URL) async throws -> String {
+    @concurrent static func fetch(_ url: URL) async throws -> String {
+        let body = if url.isFileURL { try read_file(url) } else { try await download(url) }
+        guard body.count <= limit else { throw ClashyError("The subscription exceeds 16 MB.") }
+        guard let yaml = String(data: body, encoding: .utf8), !yaml.isEmpty else {
+            throw ClashyError("The subscription must contain UTF-8 YAML.")
+        }
+        try Configuration.validate_yaml(yaml)
+        return yaml
+    }
+
+    private static func read_file(_ url: URL) throws -> Data {
+        let file = url.resolvingSymlinksInPath()
+        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true else { throw ClashyError("Choose a regular YAML file.") }
+        guard let size = values.fileSize, size <= limit else { throw ClashyError("The subscription exceeds 16 MB.") }
+        return try Data(contentsOf: file)
+    }
+
+    private static func download(_ url: URL) async throws -> Data {
         let client_config = URLSessionConfiguration.ephemeral
         client_config.timeoutIntervalForRequest = 20
         client_config.timeoutIntervalForResource = 60
@@ -137,17 +166,12 @@ enum SubscriptionDownload {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ClashyError("The subscription server returned HTTP \(status).")
         }
-        let limit = 16 * 1024 * 1024
         guard response.expectedContentLength <= limit else { throw ClashyError("The subscription exceeds 16 MB.") }
         var body = Data()
         for try await byte in bytes {
             guard body.count < limit else { throw ClashyError("The subscription exceeds 16 MB.") }
             body.append(byte)
         }
-        guard let yaml = String(data: body, encoding: .utf8), !yaml.isEmpty else {
-            throw ClashyError("The subscription did not return UTF-8 YAML.")
-        }
-        try Configuration.validate_yaml(yaml)
-        return yaml
+        return body
     }
 }

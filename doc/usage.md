@@ -1,12 +1,21 @@
 # Using Clashy
 
 See [Getting started](../README.md#getting-started) to select a Clash core,
-download your first subscription, and start the proxy.
+add your first subscription, and start the proxy.
 
-## Subscriptions and routing
+## Subscriptions
 
-In **Subscriptions**, click **Activate** to switch configurations. Click the
-refresh icon beside a subscription to download its latest configuration.
+In **Subscriptions**, click **Add Subscription** and enter a name. Paste an
+HTTP or HTTPS URL, enter a local URL such as `file:///Users/me/config.yaml`,
+or click **Choose File…**. Click **Add** to save a copy. Clashy activates
+your first subscription automatically. Click **Activate** to switch to
+another subscription.
+
+Clashy uses the saved copy until you refresh it. Click the refresh icon to
+download the configuration again or copy the latest version of a local
+file. Clashy leaves the original file untouched.
+
+## Routing
 
 While the Clash core is running, the toolbar shows the current routing mode.
 Select **Rule**, **Global**, or **Direct** to apply and save an override.
