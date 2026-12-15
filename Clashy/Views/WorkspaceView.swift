@@ -68,17 +68,60 @@ struct WorkspaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        Task { await model.toggle_system_proxy() }
-                    } label: {
-                        Label(model.system_proxy_on ? "System Proxy On" : "System Proxy Off",
-                              systemImage: model.system_proxy_on ? "network.badge.shield.half.filled" : "network")
+                    Picker("Routing mode", selection: routing_mode) {
+                        ForEach(RoutingMode.allCases) { Text($0.title).tag(Optional($0)) }
                     }
-                    .disabled(!model.can_change_proxy)
-                    .help(model.system_proxy_on ? "Turn off the macOS system proxy" : "Turn on the macOS system proxy")
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(!model.has_live_core || model.is_busy)
+                    .help("Mihomo routing mode")
                 }
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+                ToolbarItem(placement: .primaryAction) {
+                    proxy_button.padding(.trailing, 4)
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
+    }
+
+    private var routing_mode: Binding<RoutingMode?> {
+        Binding(
+            get: { model.status?.mode ?? model.settings.overrides.mode },
+            set: { mode in
+                guard let mode, model.has_live_core, mode != model.status?.mode else { return }
+                Task {
+                    var overrides = model.settings.overrides
+                    overrides.mode = mode
+                    if await model.save_overrides(overrides) {
+                        core_edits?.overrides.mode = mode
+                    }
+                }
+            }
+        )
+    }
+
+    private var proxy_button: some View {
+        let enabled = model.system_proxy_on
+        return Button {
+            Task { await model.toggle_system_proxy() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: enabled ? "checkmark.circle.fill" : "circle")
+                Text(enabled ? "Proxy On" : "Proxy Off")
+            }
+            .font(.system(size: 13, weight: .medium))
+            .frame(width: 106, height: 36)
+            .foregroundStyle(enabled ? Color.black : .primary)
+            .background(enabled ? Color.green : .secondary.opacity(0.12), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.can_change_proxy || model.is_busy)
+        .accessibilityLabel("System Proxy")
+        .accessibilityValue(enabled ? "On" : "Off")
+        .help(enabled ? "Turn off the macOS system proxy" : "Turn on the macOS system proxy")
     }
 }
 

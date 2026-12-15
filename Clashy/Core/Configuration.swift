@@ -149,6 +149,21 @@ enum Configuration {
             root["listeners"] = .sequence(listeners.filter { $0.mapping?["type"]?.scalar != "tun" })
         }
 
+        return try serialize(root)
+    }
+
+    // A mode patch must keep the rest of the running configuration, including
+    // the result of any JavaScript overwrite, exactly as it was.
+    @concurrent static func setting_mode(_ mode: RoutingMode, in yaml: String) async throws -> String {
+        var parser = try YAMLReader(yaml)
+        guard case .mapping(var root) = try parser.read() else {
+            throw ClashyError("The configuration must be a YAML mapping.")
+        }
+        root["mode"] = .string(mode.rawValue)
+        return try serialize(root)
+    }
+
+    private static func serialize(_ root: [String: YAMLValue]) throws -> String {
         var writer = YAMLWriter()
         try writer.write(.mapping(root), indent: 0)
         return writer.lines.joined(separator: "\n") + "\n"

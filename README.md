@@ -8,7 +8,14 @@ For build and packaging instructions, see [Development](doc/development.md).
 
 1. In Overview, choose the Mihomo executable for your Mac.
 2. In Subscriptions, add your subscription URL. The first download becomes active.
-3. Start Mihomo from Overview. Use the System Proxy toolbar button to route apps that honor macOS proxy settings. macOS may ask to authorize the network settings change.
+3. Start Mihomo from Overview. Use the **Proxy Off** toolbar button to route
+   apps that honor macOS proxy settings. It turns green and reads **Proxy On**
+   when enabled. macOS may ask you to authorize the change.
+
+While Mihomo runs, the toolbar shows its current routing mode. Select **Rule**,
+**Global**, or **Direct** to apply and save an override. To use the
+subscription’s mode again, choose **Mihomo → Routing mode → From
+configuration** and click **Apply**.
 
 Keep the app in a stable location, such as Applications, if you use Launch at Login.
 

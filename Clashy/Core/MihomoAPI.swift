@@ -222,6 +222,13 @@ struct MihomoAPI: Sendable {
         _ = try await send(url)
     }
 
+    func set_mode(_ mode: RoutingMode) async throws {
+        var url = request("configs")
+        url.httpMethod = "PATCH"
+        try set_body(["mode": mode.rawValue], on: &url)
+        _ = try await send(url)
+    }
+
     func reload(_ yaml: String) async throws {
         var url = request("configs", query: [URLQueryItem(name: "force", value: "true")])
         url.httpMethod = "PUT"

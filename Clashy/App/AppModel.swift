@@ -183,9 +183,11 @@ final class AppModel {
 
     func save_overrides(_ overrides: CoreOverrides) async -> Bool {
         await perform("Couldn’t apply Mihomo settings") {
+            var mode_only = settings.overrides
+            mode_only.mode = overrides.mode
             var candidate = saved
             candidate.settings.overrides = overrides
-            try await apply(candidate)
+            try await apply(candidate, mode_change: overrides == mode_only ? overrides.mode : nil)
         }
     }
 
@@ -394,23 +396,32 @@ final class AppModel {
         return try await CoreProcess.compile(request, using: files)
     }
 
-    private func apply(_ candidate: SavedState, upstream: String? = nil) async throws {
+    private func apply(_ candidate: SavedState, upstream: String? = nil, mode_change: RoutingMode? = nil) async throws {
         guard let runtime else {
             _ = try await compile(candidate, upstream: upstream, port: 1, secret: "")
             try commit_configuration(candidate)
             return
         }
-        let yaml = try await compile(candidate, upstream: upstream, port: runtime.api.port, secret: runtime.api.secret)
+        let yaml: String
+        if let mode_change {
+            yaml = try await Configuration.setting_mode(mode_change, in: runtime.yaml)
+        } else {
+            yaml = try await compile(candidate, upstream: upstream, port: runtime.api.port, secret: runtime.api.secret)
+        }
         guard self.runtime?.process === runtime.process else { throw ClashyError("Mihomo stopped during the update.") }
         let old_status = status
         let proxy_was_enabled = system_proxy_on
-        var reload_attempted = false
         var did_touch_proxy = false
         do {
-            reload_attempted = true
-            try await runtime.api.reload(yaml)
+            // A full reload can reset manual proxy selections.
+            if let mode_change {
+                try await runtime.api.set_mode(mode_change)
+            } else {
+                try await runtime.api.reload(yaml)
+            }
             let current = try await runtime.api.status()
             guard self.runtime?.process === runtime.process else { throw ClashyError("Mihomo stopped during the update.") }
+            if let mode_change, current.mode != mode_change { throw ClashyError("Mihomo did not apply the routing mode.") }
             try validate_listener_overrides(candidate.settings.overrides, current)
             if proxy_was_enabled { try validate_local_proxy_access(current) }
             if proxy_was_enabled && (
@@ -426,13 +437,18 @@ final class AppModel {
             try commit_configuration(candidate)
             self.runtime?.yaml = yaml
             status = current
+            if mode_change != nil { return }
             invalidate_rules()
             await refresh_groups()
         } catch {
-            guard reload_attempted, self.runtime?.process === runtime.process else { throw error }
+            guard self.runtime?.process === runtime.process else { throw error }
             do {
                 if did_touch_proxy { try await restore_system_proxy() }
-                try await runtime.api.reload(runtime.yaml)
+                if mode_change != nil, let old_status {
+                    try await runtime.api.set_mode(old_status.mode)
+                } else {
+                    try await runtime.api.reload(runtime.yaml)
+                }
                 status = try await runtime.api.status()
                 invalidate_rules()
                 try Data(runtime.yaml.utf8).write(to: files.config, options: .atomic)
