@@ -3,7 +3,12 @@ SWIFT_VERSION = 6.0
 CLANG_ENABLE_MODULES = YES
 GENERATE_INFOPLIST_FILE = YES
 INFOPLIST_FILE = Support/Info.plist
-INFOPLIST_KEY_CFBundleDisplayName = clashy
+PRODUCT_NAME = $(TARGET_NAME)
+INFOPLIST_KEY_CFBundleDisplayName = $(PRODUCT_NAME)
+// Keep the existing package paths and Swift module name.
+WRAPPER_NAME = clashy.app
+EXECUTABLE_NAME = clashy
+PRODUCT_MODULE_NAME = clashy
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.utilities
 INFOPLIST_KEY_NSLocalNetworkUsageDescription = Clashy connects to your local Clash core and can download subscriptions from local servers.
 PRODUCT_BUNDLE_IDENTIFIER = io.kya8.clashy

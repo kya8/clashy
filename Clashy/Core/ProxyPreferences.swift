@@ -167,7 +167,7 @@ final class ProxyPreferences {
     }
 
     private func with_preferences(_ change: (SCPreferences) throws -> Void) throws {
-        let name = "clashy" as CFString
+        let name = "Clashy" as CFString
         let preferences: SCPreferences?
         if privileged {
             guard geteuid() == 0 else { throw ClashyError("The proxy helper must run as root.") }

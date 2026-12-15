@@ -26,7 +26,7 @@
             dependencies = ();
             fileSystemSynchronizedGroups = (A00000000000000000000004);
             name = Clashy;
-            productName = clashy;
+            productName = Clashy;
             productReference = A00000000000000000000003;
             productType = "com.apple.product-type.application";
         };
@@ -44,12 +44,12 @@
         A00000000000000000000022 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; CLANG_ANALYZER_NONNULL = YES;}; name = Release;};
         A00000000000000000000023 = {
             isa = XCBuildConfiguration; baseConfigurationReference = A0000000000000000000000A;
-            buildSettings = {PRODUCT_NAME = clashy; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES;};
+            buildSettings = {SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES;};
             name = Debug;
         };
         A00000000000000000000024 = {
             isa = XCBuildConfiguration; baseConfigurationReference = A0000000000000000000000A;
-            buildSettings = {PRODUCT_NAME = clashy; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";};
+            buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";};
             name = Release;
         };
     };

@@ -10,7 +10,7 @@ struct WorkspaceView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     BrandMark(icon: model.settings.icon, size: 31)
-                    Text("clashy").font(.system(size: 21, weight: .semibold))
+                    Text("Clashy").font(.system(size: 21, weight: .semibold))
                     Spacer()
                 }
                 .padding(.horizontal, 15)
