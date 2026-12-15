@@ -20,14 +20,16 @@ struct BrandMark: View {
 
 struct PageHeading<Actions: View>: View {
     let title: String
-    let subtitle: String
+    var subtitle: String? = nil
     @ViewBuilder var actions: Actions
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.system(size: 31, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                if let subtitle {
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 12)
             actions

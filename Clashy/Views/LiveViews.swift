@@ -116,7 +116,7 @@ struct LogsView: View {
     var body: some View {
         let entries = visible_logs
         VStack(spacing: 0) {
-            PageHeading(title: "Logs", subtitle: "Clash core output for this session") {
+            PageHeading(title: "Logs") {
                 FilterField(title: "Filter messages", text: $filter)
                 Button("Clear", systemImage: "trash") { model.clear_logs() }
                     .labelStyle(.iconOnly)

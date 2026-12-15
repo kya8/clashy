@@ -23,7 +23,7 @@ struct ProxiesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeading(title: "Proxies", subtitle: "Choose which proxy a selector uses") {
+            PageHeading(title: "Proxies") {
                 Picker("View as", selection: $layout) {
                     Label("Lines", systemImage: "list.bullet").tag(ProxyLayout.lines)
                     Label("Cards", systemImage: "square.grid.2x2").tag(ProxyLayout.cards)

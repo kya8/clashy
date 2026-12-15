@@ -194,7 +194,7 @@ struct OverviewView: View {
             .frame(maxWidth: 1150, alignment: .leading)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            PageHeading(title: "Overview", subtitle: "Clash core status and traffic") {}
+            PageHeading(title: "Overview") {}
                 .background(Color.workspace_background)
         }
     }

@@ -7,7 +7,7 @@ struct SubscriptionsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeading(title: "Subscriptions", subtitle: "Download and switch Clash configurations") {
+            PageHeading(title: "Subscriptions") {
                 Button {
                     editor = .init()
                 } label: {
