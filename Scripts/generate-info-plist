@@ -18,7 +18,8 @@ if [[ -e .git ]]; then
     commit_date=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d HEAD)
     plutil -insert ClashyCommitDate -string "$commit_date" "$2"
 
-    if [[ $CLASHY_FULL_BUILD == YES ]]; then
+    shallow=$(git rev-parse --is-shallow-repository)
+    if [[ $shallow == false || $CLASHY_FULL_BUILD == YES ]]; then
         version=$(git describe --always --match 'v[0-9]*.[0-9]*.[0-9]*')
         # macOS expects a numeric bundle version even for builds between tags.
         if [[ $version =~ ^v([0-9]+\.[0-9]+\.[0-9]+) ]]; then
