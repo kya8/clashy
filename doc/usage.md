@@ -15,6 +15,13 @@ Clashy uses the saved copy until you refresh it. Click the refresh icon to
 download the configuration again or copy the latest version of a local
 file. Clashy leaves the original file untouched.
 
+Set **Auto-refresh** when adding a subscription or choose **Edit…** from
+its menu. Enter a whole number of hours. The default of `0` disables
+automatic refresh. Clashy refreshes each subscription while the app is
+running, even with the window closed, and checks for overdue updates on
+launch. If a refresh fails, Clashy keeps the previous copy. Hover over
+**Auto-refresh failed** for details. Clashy tries again after the interval.
+
 ## Routing
 
 While the Clash core is running, the toolbar shows the current routing mode.

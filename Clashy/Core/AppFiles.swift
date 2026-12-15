@@ -53,6 +53,13 @@ struct Subscription: Codable, Identifiable, Equatable {
     var url: URL
     var revision = UUID()
     var updated_at = Date.now
+    // Subscriptions saved before auto-refresh have no interval.
+    var refresh_interval_hours: Int?
+
+    func next_refresh(after_failure failure: Date?) -> Date? {
+        guard let hours = refresh_interval_hours, hours > 0 else { return nil }
+        return (failure ?? updated_at).addingTimeInterval(TimeInterval(hours) * 3600)
+    }
 }
 
 struct SavedState: Codable {

@@ -58,6 +58,7 @@ final class AppModel {
     private(set) var login_status = SMAppService.Status.notRegistered
     private(set) var active_name: String?
     private(set) var storage_available = false
+    private(set) var refresh_failures: [UUID: (time: Date, message: String)] = [:]
     var selection = WorkspaceSection.overview
     var workspace_visible = false {
         didSet {
@@ -72,6 +73,7 @@ final class AppModel {
     private var runtime: Runtime?
     private var monitor_jobs: [Task<Void, Never>] = []
     private var output_job: Task<Void, Never>?
+    private var auto_refresh_job: Task<Void, Never>?
     private var shutting_down = false
 
     private struct Runtime {
@@ -109,6 +111,7 @@ final class AppModel {
         if settings.start_core_on_launch && ready_to_start && !system_proxy_on {
             await toggle_core()
         }
+        schedule_auto_refresh()
     }
 
     func toggle_core() async {
@@ -134,6 +137,7 @@ final class AppModel {
 
     func shutdown() async -> Bool {
         shutting_down = true
+        auto_refresh_job?.cancel()
         while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
         let restore = settings.restore_proxy_on_quit ?? true
         do {
@@ -142,6 +146,7 @@ final class AppModel {
             return true
         } catch {
             shutting_down = false
+            schedule_auto_refresh()
             present(restore ? "Couldn’t restore the system proxy" : "Couldn’t leave the system proxy on", error)
             return false
         }
@@ -234,21 +239,24 @@ final class AppModel {
         }
     }
 
-    func save_subscription(id: UUID?, name: String, link: String) async -> Bool {
+    func save_subscription(id: UUID?, name: String, link: String, refresh_interval_hours: Int = 0) async -> Bool {
         await perform("Couldn’t save the subscription") {
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw ClashyError("Enter a name for the subscription.") }
+            guard refresh_interval_hours >= 0 else { throw ClashyError("Enter a nonnegative refresh interval.") }
             let url = try SubscriptionDownload.url(from: link)
             let old = saved.subscriptions.first(where: { $0.id == id })
-            if var renamed = old, renamed.url == url {
-                renamed.name = name
+            if var edited = old, edited.url == url {
+                edited.name = name
+                edited.refresh_interval_hours = refresh_interval_hours
                 var candidate = saved
-                candidate.subscriptions = candidate.subscriptions.map { $0.id == id ? renamed : $0 }
+                candidate.subscriptions = candidate.subscriptions.map { $0.id == id ? edited : $0 }
                 try commit(candidate)
                 return
             }
             let yaml = try await SubscriptionDownload.fetch(url)
-            let updated = Subscription(id: old?.id ?? UUID(), name: name, url: url)
+            let updated = Subscription(id: old?.id ?? UUID(), name: name, url: url,
+                                       refresh_interval_hours: refresh_interval_hours)
             try await install_subscription(updated, yaml: yaml, replacing: old)
         }
     }
@@ -257,10 +265,54 @@ final class AppModel {
         await perform("Couldn’t refresh the subscription") {
             guard let old = saved.subscriptions.first(where: { $0.id == subscription.id }) else { return }
             let yaml = try await SubscriptionDownload.fetch(old.url)
-            var updated = old
-            updated.revision = UUID()
-            updated.updated_at = .now
-            try await install_subscription(updated, yaml: yaml, replacing: old)
+            try await install_refresh(old, yaml: yaml)
+        }
+    }
+
+    private func install_refresh(_ old: Subscription, yaml: String) async throws {
+        var updated = old
+        updated.revision = UUID()
+        updated.updated_at = .now
+        try await install_subscription(updated, yaml: yaml, replacing: old)
+    }
+
+    private func schedule_auto_refresh() {
+        auto_refresh_job?.cancel()
+        auto_refresh_job = nil
+        guard !shutting_down else { return }
+
+        let deadlines = saved.subscriptions.compactMap { subscription -> (subscription: Subscription, date: Date)? in
+            let failed = refresh_failures[subscription.revision]?.time
+            guard let date = subscription.next_refresh(after_failure: failed) else { return nil }
+            return (subscription, date)
+        }
+        guard let (subscription, deadline) = deadlines.min(by: { $0.date < $1.date }),
+              deadline < .distantFuture else { return }
+
+        auto_refresh_job = Task { [weak self] in
+            do {
+                let delay = deadline.timeIntervalSinceNow
+                if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+                try Task.checkCancellation()
+                // Fetch without blocking user actions. Subscription edits cancel this job.
+                let yaml = try await SubscriptionDownload.fetch(subscription.url)
+                guard let self else { return }
+                while self.is_busy {
+                    try Task.checkCancellation()
+                    for await busy in Observations({ self.is_busy }) where !busy { break }
+                }
+                try Task.checkCancellation()
+
+                // Once installation starts, let it finish or roll back before quitting.
+                self.auto_refresh_job = nil
+                self.is_busy = true
+                defer { self.is_busy = false }
+                try await self.install_refresh(subscription, yaml: yaml)
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.refresh_failures[subscription.revision] = (.now, error.localizedDescription)
+                self.schedule_auto_refresh()
+            }
         }
     }
 
@@ -379,8 +431,15 @@ final class AppModel {
 
     private func commit(_ proposed: SavedState) throws {
         try files.save_state(proposed)
+        let subscriptions_changed = saved.subscriptions != proposed.subscriptions
         saved = proposed
         if has_live_core { active_name = saved.active?.name }
+        if subscriptions_changed {
+            refresh_failures = refresh_failures.filter { revision, _ in
+                saved.subscriptions.contains { $0.revision == revision && ($0.refresh_interval_hours ?? 0) > 0 }
+            }
+            schedule_auto_refresh()
+        }
     }
 
     // General preferences can change while a configuration transaction awaits

@@ -64,8 +64,26 @@ struct SubscriptionsView: View {
                         Text(subscription.name).font(.headline).lineLimit(1)
                         if is_active { StatusPill(title: "Active", color: .blue) }
                     }
-                    Text("\(source) · Updated \(updated)")
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        ViewThatFits(in: .horizontal) {
+                            Text("\(source) · Updated \(updated)")
+                            Text("\(source) · \(subscription.updated_at.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))")
+                            Text(source).truncationMode(.middle)
+                        }
+                        .lineLimit(1)
+                        .help("\(source) · Updated \(updated)")
+                        if let hours = subscription.refresh_interval_hours, hours > 0 {
+                            Label("\(hours) h", systemImage: "clock.arrow.circlepath")
+                                .fixedSize()
+                                .help("Auto-refresh interval in hours")
+                        }
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    if let failure = model.refresh_failures[subscription.revision] {
+                        Label("Auto-refresh failed", systemImage: "exclamationmark.triangle")
+                            .font(.subheadline).foregroundStyle(.orange)
+                            .help(failure.message)
+                    }
                 }
                 Spacer(minLength: 8)
                 if !is_active {
@@ -106,6 +124,12 @@ struct SubscriptionEditor: View {
         var subscription_id: UUID?
         var name = ""
         var link = ""
+        var interval = "0"
+
+        var refresh_interval_hours: Int? {
+            guard let hours = Int(interval.trimmingCharacters(in: .whitespaces)), hours >= 0 else { return nil }
+            return hours
+        }
 
         init() {}
 
@@ -113,6 +137,7 @@ struct SubscriptionEditor: View {
             subscription_id = subscription.id
             name = subscription.name
             link = subscription.url.absoluteString
+            interval = String(subscription.refresh_interval_hours ?? 0)
         }
     }
 
@@ -130,6 +155,16 @@ struct SubscriptionEditor: View {
                         Button("Choose File…") { choose_file() }
                     }
                 }
+                LabeledContent("Auto-refresh") {
+                    HStack(spacing: 8) {
+                        TextField("Refresh interval in hours", text: $draft.interval)
+                            .labelsHidden()
+                            .frame(width: 65)
+                        Text(draft.refresh_interval_hours == 1 ? "hour" : "hours")
+                        Text(draft.refresh_interval_hours == nil ? "Enter a whole number ≥ 0" : "0 turns it off")
+                            .foregroundStyle(draft.refresh_interval_hours == nil ? Color.red : .secondary)
+                    }
+                }
             }
             .allowsHitTesting(!model.is_busy)
             HStack {
@@ -137,14 +172,17 @@ struct SubscriptionEditor: View {
                 if model.is_busy { ProgressView().controlSize(.small) }
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(draft.subscription_id == nil ? "Add" : "Save") {
+                    guard let hours = draft.refresh_interval_hours else { return }
                     Task {
-                        if await model.save_subscription(id: draft.subscription_id, name: draft.name, link: draft.link) {
+                        if await model.save_subscription(id: draft.subscription_id, name: draft.name,
+                                                         link: draft.link, refresh_interval_hours: hours) {
                             dismiss()
                         }
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(draft.name.trimmingCharacters(in: .whitespaces).isEmpty ||
+                .disabled(draft.refresh_interval_hours == nil ||
+                          draft.name.trimmingCharacters(in: .whitespaces).isEmpty ||
                           draft.link.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .allowsHitTesting(!model.is_busy)
