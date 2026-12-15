@@ -7,7 +7,7 @@ enum Appearance: String, CaseIterable, Codable, Identifiable {
 }
 
 enum AppIcon: String, CaseIterable, Codable, Identifiable {
-    case summit, scout
+    case summit, scout, split
     var id: Self { self }
     var title: String { rawValue.capitalized }
 }

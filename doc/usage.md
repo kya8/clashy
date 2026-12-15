@@ -59,9 +59,9 @@ login, starts the Clash core on launch, or enables the system proxy when the
 core starts. For launch at login, keep the app in a stable location such as
 Applications.
 
-Under **App icon**, choose **Summit** (the default) or **Scout**. The choice
-applies to the Dock while Clashy is running, the menu bar, and the icons
-inside Clashy. The app in Finder always uses Summit.
+Under **App icon**, choose **Summit** (the default), **Scout**, or **Split**.
+The choice applies to the Dock while Clashy is running, the menu bar, and
+the icons inside Clashy. The app in Finder always uses Summit.
 
 Enable **Show menu bar icon** and **Close to menu bar** to keep Clashy and
 the Clash core running when you close the window. You can also hide the Dock
@@ -70,10 +70,11 @@ icon when all windows are closed.
 Click the menu bar icon to reopen the main window. Right-click or Control-click
 it to open Settings, start or stop the core, toggle the system proxy, or quit.
 
-![Summit and Scout menu bar states](image/menu-bar-icons.png)
+![Summit, Scout, and Split menu bar states](image/menu-bar-icons.png)
 
-- With the system proxy off, hollow nodes or closed eyes mean the core is
-  stopped. Filled nodes or open eyes mean it is running.
+- With the system proxy off, Summit and Split show hollow nodes when the
+  core is stopped and filled nodes when it runs. Scout closes its eyes
+  when the core stops and opens them when it runs.
 - A checkmark at the bottom right means the core is running and Clashy
   has enabled the system proxy.
 - An exclamation mark in the same spot means the core is down and Clashy
