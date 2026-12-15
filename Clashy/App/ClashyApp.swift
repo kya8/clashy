@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func present_notices() async {
         for await notice in model.notices {
             let alert = NSAlert()
+            alert.icon = model.settings.icon.image
             alert.messageText = notice.title
             alert.informativeText = notice.message
             let parent = NSApp.keyWindow ?? NSApp.mainWindow
@@ -121,7 +122,15 @@ struct ClashyApp: App {
         }
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(.presented)
+        .onChange(of: delegate.model.settings.icon, initial: true) { _, icon in
+            NSApp.applicationIconImage = icon == .summit ? nil : icon.image
+        }
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Clashy") {
+                    NSApp.orderFrontStandardAboutPanel(options: [.applicationIcon: delegate.model.settings.icon.image])
+                }
+            }
             CoreCommands(model: delegate.model)
         }
 

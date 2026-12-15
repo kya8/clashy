@@ -26,6 +26,23 @@ private struct GeneralSettings: View {
                 Picker("Theme", selection: preference(\.appearance)) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                 }
+                HStack {
+                    Text("App icon")
+                    Spacer()
+                    Picker("App icon", selection: preference(\.icon)) {
+                        ForEach(AppIcon.allCases) { icon in
+                            HStack(spacing: 8) {
+                                BrandMark(icon: icon, size: 30)
+                                Text(icon.title)
+                            }
+                            .tag(icon)
+                        }
+                    }
+                    .pickerStyle(.radioGroup)
+                    .horizontalRadioGroupLayout()
+                    .labelsHidden()
+                    .fixedSize()
+                }
                 Toggle("Show menu bar icon", isOn: preference(\.show_menu_bar))
                 Toggle("Close to menu bar", isOn: Binding(
                     get: { model.settings.close_to_menu_bar ?? false },

@@ -9,7 +9,7 @@ struct WorkspaceView: View {
         NavigationSplitView(columnVisibility: $columns) {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    BrandMark(size: 31)
+                    BrandMark(icon: model.settings.icon, size: 31)
                     Text("clashy").font(.system(size: 21, weight: .semibold))
                     Spacer()
                 }
@@ -222,7 +222,7 @@ struct OverviewView: View {
             HStack(spacing: 15) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 15) {
-                        BrandMark(size: 51)
+                        BrandMark(icon: model.settings.icon, size: 51)
                         core_summary("Clash core")
                     }
                     core_summary("Clash")

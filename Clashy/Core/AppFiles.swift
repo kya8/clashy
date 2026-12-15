@@ -6,6 +6,12 @@ enum Appearance: String, CaseIterable, Codable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
+enum AppIcon: String, CaseIterable, Codable, Identifiable {
+    case summit, scout
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+}
+
 enum OverwriteMode: String, Codable {
     case yaml, javascript
 }
@@ -19,6 +25,11 @@ struct ConfigOverwrite: Equatable {
 struct Preferences: Codable, Equatable {
     var executable_path: String?
     var appearance: Appearance = .system
+    private var app_icon: AppIcon?
+    var icon: AppIcon {
+        get { app_icon ?? .summit }
+        set { app_icon = newValue }
+    }
     var show_menu_bar = true
     var close_to_menu_bar: Bool?
     var keeps_running_without_windows: Bool { show_menu_bar && close_to_menu_bar == true }

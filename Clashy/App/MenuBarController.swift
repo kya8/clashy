@@ -18,9 +18,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     func observe_status() async {
         // Keep observing while the workspace and Settings are both closed.
         let states = Observations { [model] in
-            (model.settings.show_menu_bar, model.phase, model.system_proxy_on)
+            (model.settings.show_menu_bar, model.settings.icon, model.phase, model.system_proxy_on)
         }
-        for await (visible, phase, proxy) in states {
+        for await (visible, icon, phase, proxy) in states {
             guard visible else {
                 visibility = nil
                 if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -29,7 +29,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             }
             if item == nil { install_item() }
             guard let button = item?.button else { continue }
-            button.image = StatusMenuIcon.image(running: phase == .running, proxy: proxy)
+            button.image = StatusMenuIcon.image(icon, running: phase == .running, proxy: proxy)
             button.setAccessibilityLabel("Clashy, \(model.menu_status)")
             button.toolTip = model.menu_status
         }

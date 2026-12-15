@@ -5,11 +5,21 @@ extension Color {
     static let workspace_background = Color(nsColor: .windowBackgroundColor)
 }
 
+extension AppIcon {
+    @MainActor var image: NSImage {
+        switch self {
+        case .summit: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage
+        case .scout: NSImage(resource: .scout)
+        }
+    }
+}
+
 struct BrandMark: View {
-    var size: CGFloat
+    let icon: AppIcon
+    let size: CGFloat
 
     var body: some View {
-        Image(nsImage: NSApp.applicationIconImage)
+        Image(nsImage: icon.image)
             .resizable()
             .scaledToFit()
             .frame(width: size * 1.2, height: size * 1.2)
