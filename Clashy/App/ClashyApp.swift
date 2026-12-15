@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                name: NSWindow.willCloseNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(window_became_key),
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(update_workspace_visibility),
+                                               name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        update_workspace_visibility(notification)
         Task { await present_notices() }
         Task { await menu_bar.observe_status() }
         Task { await model.launch() }
@@ -54,6 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         Task { model.refresh_login_status() }
+    }
+
+    @objc private func update_workspace_visibility(_ notification: Notification) {
+        // The menu bar and Settings don't display traffic or connections.
+        model.workspace_visible = NSApp.windows.contains {
+            $0.identifier?.rawValue == "main" && $0.occlusionState.contains(.visible)
+        }
     }
 
     func update_dock_visibility() {

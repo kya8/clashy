@@ -58,13 +58,18 @@ final class AppModel {
     private(set) var active_name: String?
     private(set) var storage_available = false
     var selection = WorkspaceSection.overview
+    var workspace_visible = false {
+        didSet {
+            if workspace_visible != oldValue { update_live_monitoring() }
+        }
+    }
     private let notice_channel = AsyncStream.makeStream(of: AppNotice.self)
     var notices: AsyncStream<AppNotice> { notice_channel.stream }
 
     private let files: AppFiles
     private let system_proxy: SystemProxy
     private var runtime: Runtime?
-    private var jobs: [Task<Void, Never>] = []
+    private var monitor_jobs: [Task<Void, Never>] = []
     private var output_job: Task<Void, Never>?
     private var shutting_down = false
 
@@ -501,7 +506,7 @@ final class AppModel {
             status = current
             active_name = saved.active?.name
             phase = .running
-            start_observing(new_runtime)
+            update_live_monitoring()
             await refresh_groups()
             if settings.enable_proxy_on_start, runtime?.process === process {
                 do { try await enable_system_proxy(current) } catch { present("Couldn’t enable the system proxy", error) }
@@ -535,16 +540,12 @@ final class AppModel {
     private func detach() {
         runtime?.api.invalidate()
         runtime = nil
-        for job in jobs { job.cancel() }
-        jobs.removeAll()
+        update_live_monitoring()
         version = nil
         status = nil
         groups = []
         proxy_types = [:]
         invalidate_rules()
-        connections = []
-        connection_sample_time = nil
-        traffic = TrafficSample(up: 0, down: 0)
         downloaded = 0
         uploaded = 0
         active_name = nil
@@ -650,14 +651,24 @@ final class AppModel {
         if logs.count > 1_000 { logs.removeFirst(logs.count - 1_000) }
     }
 
-    private func start_observing(_ source: Runtime) {
-        jobs.append(Task { [weak self] in
+    private func update_live_monitoring() {
+        guard workspace_visible, let source = runtime else {
+            // Keep draining process output for logs and unexpected exits.
+            for job in monitor_jobs { job.cancel() }
+            monitor_jobs.removeAll()
+            connections = []
+            connection_sample_time = nil
+            traffic = TrafficSample(up: 0, down: 0)
+            return
+        }
+        guard monitor_jobs.isEmpty else { return }
+        monitor_jobs.append(Task { [weak self] in
             while !Task.isCancelled {
                 if let self { await refresh_connections(source) }
                 try? await Task.sleep(for: .seconds(2))
             }
         })
-        jobs.append(Task { [weak self] in
+        monitor_jobs.append(Task { [weak self] in
             await self?.receive_traffic(source)
         })
     }
@@ -667,6 +678,7 @@ final class AppModel {
         while !Task.isCancelled, runtime?.process === source.process {
             do {
                 let stream = try await source.api.traffic_stream()
+                defer { stream.task.cancel() }
                 for try await line in stream.lines {
                     if Task.isCancelled || runtime?.process !== source.process { return }
                     if let sample = try? decoder.decode(TrafficSample.self, from: Data(line.utf8)) {
@@ -683,7 +695,7 @@ final class AppModel {
     private func refresh_connections(_ source: Runtime) async {
         do {
             let result = try await source.api.connections()
-            guard runtime?.process === source.process else { return }
+            guard !Task.isCancelled, runtime?.process === source.process else { return }
             let now = ContinuousClock.now
             var next = result.connections ?? []
             if let sample_time = connection_sample_time, !connections.isEmpty, !next.isEmpty {
@@ -702,7 +714,7 @@ final class AppModel {
             uploaded = result.uploadTotal
             live_error = nil
         } catch {
-            if runtime?.process === source.process { live_error = error.localizedDescription }
+            if !Task.isCancelled, runtime?.process === source.process { live_error = error.localizedDescription }
         }
     }
 
