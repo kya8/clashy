@@ -21,7 +21,7 @@
         A00000000000000000000002 = {
             isa = PBXNativeTarget;
             buildConfigurationList = A00000000000000000000012;
-            buildPhases = (A00000000000000000000007, A00000000000000000000008, A00000000000000000000009);
+            buildPhases = (A0000000000000000000000B, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009);
             buildRules = ();
             dependencies = ();
             fileSystemSynchronizedGroups = (A00000000000000000000004);
@@ -38,6 +38,18 @@
         A00000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
         A00000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
         A0000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Support/Clashy.xcconfig; sourceTree = "<group>";};
+        A0000000000000000000000B = {
+            isa = PBXShellScriptBuildPhase;
+            alwaysOutOfDate = 1;
+            buildActionMask = 2147483647;
+            files = ();
+            inputPaths = ("$(SRCROOT)/Support/Info.plist", "$(SRCROOT)/Scripts/generate-info-plist");
+            name = "Generate versioned Info.plist";
+            outputPaths = ("$(INFOPLIST_FILE)");
+            runOnlyForDeploymentPostprocessing = 0;
+            shellPath = /bin/sh;
+            shellScript = "\"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n";
+        };
         A00000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000021, A00000000000000000000022); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
         A00000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000023, A00000000000000000000024); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
         A00000000000000000000021 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; CLANG_ANALYZER_NONNULL = YES;}; name = Debug;};

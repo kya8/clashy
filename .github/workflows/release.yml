@@ -52,6 +52,7 @@ jobs:
           TAG: ${{ steps.check.outputs.tag }}
         run: |
           app=build/proxy-helper-release/clashy.app
+          test "$(plutil -extract ClashyVersion raw "$app/Contents/Info.plist")" = "$TAG"
           archive="clashy-$TAG-macos-arm64.zip"
           ditto -c -k --keepParent "$app" "$archive"
 

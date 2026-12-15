@@ -28,6 +28,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             LIBYAML_PREFIX="$(brew --prefix libyaml)" build
           app=build/ci/Build/Products/Release/clashy.app
+          test "$(plutil -extract ClashyVersion raw "$app/Contents/Info.plist")" = "g$(git rev-parse --short HEAD)"
           test "$(lipo -archs "$app/Contents/MacOS/clashy")" = arm64
           test ! -e "$app/Contents/Helpers/io.kya8.clashy.proxy-helper"
           ditto -c -k --keepParent "$app" clashy-macos-arm64-unsigned.zip

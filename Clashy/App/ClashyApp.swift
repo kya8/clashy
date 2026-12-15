@@ -127,9 +127,7 @@ struct ClashyApp: App {
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
-                Button("About Clashy") {
-                    NSApp.orderFrontStandardAboutPanel(options: [.applicationIcon: delegate.model.settings.icon.image])
-                }
+                Button("About Clashy", action: show_about_panel)
             }
             CoreCommands(model: delegate.model)
         }
@@ -139,6 +137,34 @@ struct ClashyApp: App {
                 SettingsView()
             }
         }
+    }
+
+    private func show_about_panel() {
+        func line(_ keys: String...) -> String {
+            keys.compactMap { Bundle.main.object(forInfoDictionaryKey: $0) as? String }
+                .joined(separator: " · ")
+        }
+        let revision = line("ClashyVersion", "ClashyCommitDate")
+        let build = line("ClashyBuildType", "ClashyBuildConfiguration")
+        let credits = NSMutableAttributedString(string: "\(build)\n", attributes: [
+            .foregroundColor: NSColor.secondaryLabelColor
+        ])
+        credits.append(NSAttributedString(string: "Clashy on GitHub", attributes: [
+            .link: "https://github.com/kya8/clashy"
+        ]))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.paragraphSpacing = 4
+        credits.addAttributes([
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .paragraphStyle: paragraph
+        ], range: NSRange(location: 0, length: credits.length))
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationIcon: delegate.model.settings.icon.image,
+            .applicationVersion: revision,
+            .version: "",
+            .credits: credits
+        ])
     }
 }
 

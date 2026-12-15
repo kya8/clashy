@@ -25,7 +25,7 @@ destination="$out/clashy.app"
 mkdir -p "$out"
 xcodebuild -project Clashy.xcodeproj -scheme Clashy -configuration Release \
     -derivedDataPath "$out/DerivedData" -destination "platform=macOS,arch=$arch" \
-    "ARCHS=$arch" "LIBYAML_PREFIX=$libyaml_prefix" build
+    "ARCHS=$arch" "LIBYAML_PREFIX=$libyaml_prefix" CLASHY_FULL_BUILD=YES build
 stage=$(mktemp -d "$out/.package.XXXXXX")
 cleanup() {
     if [ -e "$stage/previous.app" ] && [ ! -e "$destination" ]; then
