@@ -28,11 +28,25 @@ If your Clashy build includes the optional helper, you can install it once to ch
 
 Move the packaged app to Applications before setup. Open **Settings → System Proxy → Helper Setup**, copy the install command, and run it in Terminal from the account that will use Clashy. Authenticate with an administrator account. Then click **Check Status** and look for **Helper ready**. This installs an on-demand system daemon for that Clashy user. Proxy toggles, bypass changes, and restoration on quit use the helper once it is installed.
 
-To upgrade or remove the helper itself, quit Clashy and run the corresponding command from **Helper Setup**. Removing the helper restores its saved proxy settings before unregistering it.
+If you installed an earlier helper, upgrade it before turning off **Restore
+system proxy on quit**. To upgrade or remove the helper, quit Clashy and run
+the corresponding command from **Helper Setup**. Removing the helper restores
+its saved proxy settings before unregistering it.
 
 ## Configuration
 
-In **Settings → System Proxy**, edit the bypass list for macOS. The defaults cover localhost, local IPv4 ranges, `*.local`, and `*.ts.net`. You can enter hosts, wildcard domains, individual IP addresses, and IPv4 CIDR ranges. Changes apply immediately while Clashy manages the system proxy. Clashy restores the previous macOS exception list when it releases the proxy.
+By default, Clashy restores your previous macOS proxy settings on quit.
+To leave them unchanged, turn off **Restore system proxy on quit** in
+**Settings → System Proxy**. Mihomo still stops, so apps using the proxy may
+lose connectivity until it starts again. The next launch follows your startup
+settings. Stopping Mihomo manually still restores the proxy, and interruptions
+still trigger recovery.
+
+In **Settings → System Proxy**, edit the bypass list for macOS. The defaults
+cover localhost, local IPv4 ranges, `*.local`, and `*.ts.net`. You can enter
+hosts, wildcard domains, individual IP addresses, and IPv4 CIDR ranges.
+Changes apply immediately while Clashy manages the system proxy. Restoring
+the proxy settings also restores the previous macOS exception list.
 
 Open **Mihomo** in the sidebar to change the executable or apply runtime overrides. A different executable takes effect on the next start. Overrides apply to the running core and persist across subscriptions.
 
@@ -73,4 +87,5 @@ function overwrite(upstream) {
 
 Clashy runs the selected format. Clear its editor and apply to turn the overwrite off.
 
-Clashy stores subscriptions, cached YAML, settings, and core working data in `~/Library/Application Support/clashy`. When you stop Mihomo from Clashy or quit the app normally, Clashy restores the previous macOS proxy values it managed. If the app is interrupted, it attempts restoration on the next launch.
+Clashy stores subscriptions, cached YAML, settings, and core working data in
+`~/Library/Application Support/clashy`.

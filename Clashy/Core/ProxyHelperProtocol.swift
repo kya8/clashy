@@ -30,6 +30,7 @@ struct ProxyRequest: Codable {
 @objc protocol ProxyHelperService {
     func check(_ reply: @escaping @Sendable (String?) -> Void)
     func enable(_ payload: Data, reply: @escaping @Sendable (String?) -> Void)
+    func leave_unchanged(_ reply: @escaping @Sendable (String?) -> Void)
     func restore(_ reply: @escaping @Sendable (String?) -> Void)
 }
 

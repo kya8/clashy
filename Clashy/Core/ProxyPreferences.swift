@@ -37,6 +37,7 @@ enum ProxyBypasses {
 @MainActor
 final class ProxyPreferences {
     private let recovery_file: URL
+    private var kept_file: URL { recovery_file.appendingPathExtension("kept") }
     private let privileged: Bool
     private var authorization: AuthorizationRef?
     var has_pending_changes: Bool { FileManager.default.fileExists(atPath: recovery_file.path) }
@@ -57,6 +58,7 @@ final class ProxyPreferences {
 
     func enable(_ request: ProxyRequest) throws {
         guard !has_pending_changes else { throw ClashyError("Restore the previous system proxy before applying new settings.") }
+        let kept = FileManager.default.fileExists(atPath: kept_file.path) ? try read_records(kept_file) : [:]
         let applied = proxy_values(request.ports, host: request.host, bypasses: request.bypasses)
         try with_preferences { prefs in
             guard let set = SCNetworkSetCopyCurrent(prefs),
@@ -68,8 +70,15 @@ final class ProxyPreferences {
                 guard let proxy = SCNetworkServiceCopyProtocol(service, kSCNetworkProtocolTypeProxies),
                       let id = SCNetworkServiceGetServiceID(service) as String? else { continue }
                 var config = SCNetworkProtocolGetConfiguration(proxy) as? [String: Any] ?? [:]
-                records[id] = Record(original: subset(config), applied: applied,
-                                     initially_enabled: SCNetworkProtocolGetEnabled(proxy))
+                let current = subset(config)
+                let enabled = SCNetworkProtocolGetEnabled(proxy)
+                // Carry the original settings forward only if the proxy is still exactly as we left it.
+                if let previous = kept[id], enabled, same(current, previous.applied) {
+                    records[id] = Record(original: previous.original, applied: applied,
+                                         initially_enabled: previous.initially_enabled)
+                } else {
+                    records[id] = Record(original: current, applied: applied, initially_enabled: enabled)
+                }
                 for key in keys { config[key] = applied[key] }
                 guard SCNetworkProtocolSetConfiguration(proxy, config as CFDictionary),
                       SCNetworkProtocolSetEnabled(proxy, true) else {
@@ -89,17 +98,28 @@ final class ProxyPreferences {
             guard SCPreferencesApplyChanges(prefs) else {
                 throw system_error("Couldn’t apply the system proxy settings")
             }
+            if !kept.isEmpty { try FileManager.default.removeItem(at: kept_file) }
         }
     }
 
-    func restore() throws {
+    // Kept settings are a baseline for a future enable, never a pending crash recovery.
+    func leave_unchanged() throws {
         guard has_pending_changes else { return }
-        let data = try Data(contentsOf: recovery_file)
+        try FileManager.default.moveItem(at: recovery_file, to: kept_file)
+    }
+
+    private func read_records(_ file: URL) throws -> [String: Record] {
+        let data = try Data(contentsOf: file)
         guard let raw = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: [String: Any]],
               !raw.isEmpty else {
             throw ClashyError("The system proxy recovery file could not be read.")
         }
-        let records = try raw.mapValues { try Record(plist: $0) }
+        return try raw.mapValues { try Record(plist: $0) }
+    }
+
+    func restore(including_kept: Bool = false) throws {
+        guard has_pending_changes || (including_kept && FileManager.default.fileExists(atPath: kept_file.path)) else { return }
+        let records = try read_records(has_pending_changes ? recovery_file : kept_file)
         try with_preferences { prefs in
             var changed = false
             for (id, record) in records {
@@ -133,7 +153,10 @@ final class ProxyPreferences {
                 throw system_error("Couldn’t apply the restored system proxy")
             }
         }
-        try FileManager.default.removeItem(at: recovery_file)
+        if FileManager.default.fileExists(atPath: kept_file.path) {
+            try FileManager.default.removeItem(at: kept_file)
+        }
+        if has_pending_changes { try FileManager.default.removeItem(at: recovery_file) }
     }
 
     func release_authorization() {

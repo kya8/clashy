@@ -66,6 +66,13 @@ private struct SystemProxySettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Toggle("Restore system proxy on quit", isOn: Binding(
+                get: { model.settings.restore_proxy_on_quit ?? true },
+                set: { value in model.change_preferences { $0.restore_proxy_on_quit = value } }
+            ))
+            Text("Mihomo still stops when Clashy quits. If you leave the proxy on, apps that use it may lose connectivity until Mihomo starts again.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            Divider()
             Text("Bypass Proxy for Hosts & Domains").font(.headline)
             Text("Enter addresses, domain patterns, or IPv4 CIDR ranges, separated by commas or new lines. macOS sends matching requests directly when Clashy’s system proxy is on.")
                 .font(.subheadline).foregroundStyle(.secondary)

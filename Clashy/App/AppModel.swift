@@ -127,13 +127,14 @@ final class AppModel {
     func shutdown() async -> Bool {
         shutting_down = true
         while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
+        let restore = settings.restore_proxy_on_quit ?? true
         do {
-            try await stop()
+            try await stop(restore_proxy: restore)
             system_proxy.release_authorization()
             return true
         } catch {
             shutting_down = false
-            present("Couldn’t restore the system proxy", error)
+            present(restore ? "Couldn’t restore the system proxy" : "Couldn’t leave the system proxy on", error)
             return false
         }
     }
@@ -497,8 +498,15 @@ final class AppModel {
         }
     }
 
-    private func stop() async throws {
-        if system_proxy_on { try await restore_system_proxy() }
+    private func stop(restore_proxy: Bool = true) async throws {
+        if system_proxy_on {
+            if restore_proxy {
+                try await restore_system_proxy()
+            } else {
+                defer { system_proxy_on = system_proxy.has_pending_changes }
+                try await system_proxy.leave_unchanged()
+            }
+        }
         guard let runtime else { return }
         phase = .stopping
         detach()

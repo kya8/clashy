@@ -25,6 +25,7 @@ struct Preferences: Codable, Equatable {
     var hide_dock_when_closed = false
     var start_core_on_launch = false
     var enable_proxy_on_start = false
+    var restore_proxy_on_quit: Bool?
     var system_proxy_bypasses: [String]?
     var bypasses: [String] { system_proxy_bypasses ?? ProxyBypasses.defaults }
     var overrides = CoreOverrides()

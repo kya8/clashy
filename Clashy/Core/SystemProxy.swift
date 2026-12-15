@@ -43,6 +43,19 @@ final class SystemProxy {
         }
     }
 
+    func leave_unchanged() async throws {
+        if helper_pending {
+            do {
+                try await helper.call { proxy, reply in proxy.leave_unchanged(reply) }
+            } catch is ProxyHelperConnectionError {
+                throw ClashyError("The proxy helper could not leave the proxy on. Turn off System Proxy to quit, then update the helper from Settings → System Proxy.")
+            }
+            helper_pending = false
+        } else {
+            try preferences.leave_unchanged()
+        }
+    }
+
     func release_authorization() {
         preferences.release_authorization()
         helper.disconnect()

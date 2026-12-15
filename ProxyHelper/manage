@@ -59,7 +59,7 @@ cleanup() {
         if [ "$stopped" = yes ] && [ -f "$plist" ]; then
             launchctl bootstrap system "$plist" || printf 'Could not restart the previous helper.\n' >&2
         fi
-        if [ "$state_created" = yes ] && [ ! -e "$state/system-proxy.plist" ]; then
+        if [ "$state_created" = yes ] && [ ! -e "$state/system-proxy.plist" ] && [ ! -e "$state/system-proxy.plist.kept" ]; then
             rmdir "$state" || :
         fi
     fi
@@ -121,7 +121,7 @@ if launchctl print "$service" >/dev/null 2>&1; then
 fi
 if [ -f "$executable" ]; then
     "$executable" --restore
-elif [ -e "$state/system-proxy.plist" ]; then
+elif [ -e "$state/system-proxy.plist" ] || [ -e "$state/system-proxy.plist.kept" ]; then
     # A signed replacement can recover a journal left by a missing helper.
     [ "$action" = install ] || fail "Reinstall the proxy helper to recover its saved settings before removing it."
     "$stage/helper" --restore

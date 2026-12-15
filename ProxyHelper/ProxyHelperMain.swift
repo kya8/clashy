@@ -30,7 +30,7 @@ enum ProxyHelperMain {
         }
         let preferences = ProxyPreferences(recovery_file: directory.appending(path: "system-proxy.plist"), privileged: true)
         if arguments == ["--restore"] {
-            try preferences.restore()
+            try preferences.restore(including_kept: true)
             return
         }
         guard arguments.count == 1, let uid = uid_t(arguments[0]), uid > 0 else {
@@ -117,6 +117,17 @@ final class ProxyHelperPeer: NSObject, ProxyHelperService, Sendable {
         }
     }
 
+    func leave_unchanged(_ reply: @escaping @Sendable (String?) -> Void) {
+        Task { @MainActor in
+            do {
+                try controller.leave_unchanged(for: id)
+                reply(nil)
+            } catch {
+                reply(error.localizedDescription)
+            }
+        }
+    }
+
     func connection_closed() {
         Task { @MainActor in
             closed = true
@@ -156,6 +167,12 @@ final class ProxyHelperController {
         // A session whose enable failed can clean up without changing another session’s proxy.
         guard owner == nil || owner == peer else { return }
         try preferences.restore()
+        owner = nil
+    }
+
+    func leave_unchanged(for peer: UUID) throws {
+        guard owner == peer else { throw ClashyError("This session no longer manages the system proxy.") }
+        try preferences.leave_unchanged()
         owner = nil
     }
 
