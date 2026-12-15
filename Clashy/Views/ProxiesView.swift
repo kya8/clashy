@@ -13,6 +13,9 @@ private enum ProxyLayout: String {
 
 struct ProxiesView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.layoutDirection) private var layout_direction
+    @AppStorage("proxy_groups_width_ratio") private var groups_ratio = 0.5
+    @GestureState private var divider_offset: CGFloat = 0
     @State private var selection: String?
 
     private var active_group: ProxyGroup? {
@@ -30,13 +33,8 @@ struct ProxiesView: View {
             if !model.has_live_core {
                 EmptyPage(title: "Clash is stopped", icon: "arrow.triangle.branch", message: "Start Clash to see your proxy groups.")
             } else if let group = active_group {
-                HSplitView {
-                    groups_panel(group, layout: .lines)
-                    // Keep the pane width when resetting the group's filter and scroll position.
-                    VStack {
-                        ProxyTargets(group: group).id(group.id)
-                    }
-                    .frame(minWidth: 275, maxWidth: .infinity)
+                GeometryReader { geometry in
+                    columns(group, width: geometry.size.width)
                 }
                 .background(.background)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -47,6 +45,49 @@ struct ProxiesView: View {
                 EmptyPage(title: "No proxy groups", icon: "arrow.triangle.branch",
                           message: "The active configuration has no proxy groups.")
             }
+        }
+    }
+
+    private func columns(_ group: ProxyGroup, width: CGFloat) -> some View {
+        let divider_width: CGFloat = 1
+        let min_groups: CGFloat = 204
+        let min_proxies: CGFloat = 275
+        let available = max(width - divider_width, min_groups + min_proxies)
+        let direction: CGFloat = layout_direction == .rightToLeft ? -1 : 1
+        func constrained(_ width: CGFloat) -> CGFloat {
+            min(max(width, min_groups), available - min_proxies)
+        }
+
+        // Resizing the window can constrain the split without changing the user's preference.
+        let initial = constrained(available * groups_ratio)
+        let current = constrained(initial + direction * divider_offset)
+        func resize(by offset: CGFloat) {
+            let adjusted = constrained(initial + offset)
+            if adjusted != initial { groups_ratio = adjusted / available }
+        }
+
+        return HStack(spacing: 0) {
+            groups_panel(group, layout: .lines).frame(width: current)
+            Divider()
+                .frame(width: divider_width)
+                .padding(.horizontal, 4)
+                .contentShape(Rectangle())
+                .pointerStyle(.columnResize)
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($divider_offset) { drag, offset, _ in offset = drag.translation.width }
+                    .onEnded { drag in resize(by: direction * drag.translation.width) })
+                .allowsWindowActivationEvents()
+                .accessibilityElement()
+                .accessibilityLabel("Groups column width")
+                .accessibilityValue(Text(current / available, format: .percent.precision(.fractionLength(0))))
+                .accessibilityAdjustableAction { adjustment in
+                    resize(by: available * (adjustment == .increment ? 0.05 : -0.05))
+                }
+                .frame(width: divider_width)
+                .zIndex(1)
+            ProxyTargets(group: group)
+                .id(group.id)
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -70,7 +111,6 @@ struct ProxiesView: View {
             }
         }
         .background(.primary.opacity(0.025))
-        .frame(minWidth: 204, idealWidth: layout == .cards ? 390 : 260)
     }
 }
 
