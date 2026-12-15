@@ -19,11 +19,20 @@ struct BrandMark: View {
     let icon: AppIcon
     let size: CGFloat
 
+    private var thumbnail: NSImage {
+        // Downsample at the display scale before SwiftUI composites the icon.
+        // Scout and Split only have full-size representations.
+        let source = icon.image
+        let edge = (size * 1.2).rounded()
+        return NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSGraphicsContext.current?.imageInterpolation = .high
+            source.draw(in: rect)
+            return true
+        }
+    }
+
     var body: some View {
-        Image(nsImage: icon.image)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size * 1.2, height: size * 1.2)
+        Image(nsImage: thumbnail)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
