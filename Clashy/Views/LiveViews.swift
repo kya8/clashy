@@ -8,17 +8,26 @@ struct ConnectionsView: View {
 
     var body: some View {
         let connections = visible_connections
+        let count = model.connections.count
+        let subtitle = filter.isEmpty ? "\(count) active" : "\(connections.count) of \(count) active"
         VStack(spacing: 0) {
-            PageHeading(title: "Connections", subtitle: "\(model.connections.count) active") {
-                FilterField(title: "Filter connections", text: $filter)
+            PageHeading(title: "Connections", subtitle: subtitle) {
+                HStack(spacing: 8) {
+                    FilterField(title: "Filter connections", text: $filter, width: 160)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { close_buttons(connections) }
+                        VStack(alignment: .trailing, spacing: 5) { close_buttons(connections) }
+                    }
+                    .disabled(!model.has_live_core || model.is_busy)
+                }
             }
             if !model.has_live_core {
-                EmptyPage(title: "Mihomo is stopped", icon: "point.3.connected.trianglepath.dotted",
-                          message: "Start Mihomo to see live connections.")
+                EmptyPage(title: "Clash is stopped", icon: "point.3.connected.trianglepath.dotted",
+                          message: "Start Clash to see live connections.")
             } else if connections.isEmpty {
                 EmptyPage(title: filter.isEmpty ? "No active connections" : "No matching connections",
                           icon: "point.3.connected.trianglepath.dotted",
-                          message: filter.isEmpty ? "Connections appear here when traffic passes through Mihomo." : "Try a different host, process, or route.")
+                          message: filter.isEmpty ? "Connections appear here when traffic passes through Clash." : "Try a different host, process, or route.")
             } else {
                 Table(connections, selection: $selected, sortOrder: $sort_order) {
                     TableColumn("Destination", value: \.destination) { connection in
@@ -63,13 +72,36 @@ struct ConnectionsView: View {
         }
     }
 
+    @ViewBuilder private func close_buttons(_ matches: [Connection]) -> some View {
+        if !filter.isEmpty {
+            Button("Close filtered", role: .destructive) {
+                let ids = Set(matches.map(\.id))
+                Task {
+                    if await model.close_filtered_connections(ids), let selected, ids.contains(selected) {
+                        self.selected = nil
+                    }
+                }
+            }
+            .disabled(matches.isEmpty)
+            .help("Close only the connections matching the current filter")
+        }
+        Button("Close All", role: .destructive) {
+            Task {
+                if await model.close_all_connections() { selected = nil }
+            }
+        }
+        .disabled(model.connections.isEmpty)
+        .accessibilityLabel("Close all connections")
+        .help("Close all active connections, including those hidden by the filter")
+    }
+
     private var visible_connections: [Connection] {
         let matches = filter.isEmpty ? model.connections : model.connections.filter {
             $0.destination.localizedCaseInsensitiveContains(filter)
                 || $0.process.localizedCaseInsensitiveContains(filter)
                 || $0.route.localizedCaseInsensitiveContains(filter)
         }
-        // Mihomo can return equal-rate connections in a different order on each poll.
+        // The core can return equal-rate connections in a different order on each poll.
         return matches.sorted(using: sort_order + [KeyPathComparator(\.id)])
     }
 }
@@ -84,7 +116,7 @@ struct LogsView: View {
     var body: some View {
         let entries = visible_logs
         VStack(spacing: 0) {
-            PageHeading(title: "Logs", subtitle: "Mihomo output for this app session") {
+            PageHeading(title: "Logs", subtitle: "Clash core output for this session") {
                 FilterField(title: "Filter messages", text: $filter)
                 Button("Clear", systemImage: "trash") { model.clear_logs() }
                     .labelStyle(.iconOnly)
@@ -107,7 +139,7 @@ struct LogsView: View {
 
             if entries.isEmpty {
                 EmptyPage(title: model.logs.isEmpty ? "No log messages" : "No matching messages", icon: "terminal",
-                          message: model.logs.isEmpty ? "Mihomo output will appear here." : "Try a different search or log level.")
+                          message: model.logs.isEmpty ? "Messages from the Clash core will appear here." : "Try a different search or log level.")
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {

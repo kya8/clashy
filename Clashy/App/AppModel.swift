@@ -4,7 +4,7 @@ import Observation
 import ServiceManagement
 
 enum WorkspaceSection: String, CaseIterable, Identifiable {
-    case overview, proxies, subscriptions, mihomo, rules, connections, logs
+    case overview, proxies, subscriptions, clash, rules, connections, logs
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -13,7 +13,7 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
         case .overview: "square.grid.2x2"
         case .proxies: "arrow.triangle.branch"
         case .subscriptions: "tray"
-        case .mihomo: "slider.horizontal.3"
+        case .clash: "slider.horizontal.3"
         case .rules: "list.bullet.rectangle"
         case .connections: "point.3.connected.trianglepath.dotted"
         case .logs: "terminal"
@@ -48,6 +48,7 @@ final class AppModel {
     private(set) var rule_count: Int?
     private(set) var rules_revision = 0
     private(set) var connections: [Connection] = []
+    private var connections_revision = 0
     private var connection_sample_time: ContinuousClock.Instant?
     private(set) var downloaded: Int64 = 0
     private(set) var uploaded: Int64 = 0
@@ -75,7 +76,7 @@ final class AppModel {
 
     private struct Runtime {
         let process: CoreProcess
-        let api: MihomoAPI
+        let api: CoreAPI
         var yaml: String
     }
 
@@ -84,6 +85,7 @@ final class AppModel {
         storage_available && settings.executable_path != nil && saved.active != nil
     }
     var has_live_core: Bool { phase == .running }
+    var core_action_title: String { has_live_core ? "Stop Clash" : "Start Clash" }
     var can_change_proxy: Bool { has_live_core || system_proxy_on }
 
     init(files: AppFiles = .standard) {
@@ -112,9 +114,9 @@ final class AppModel {
     func toggle_core() async {
         switch phase {
         case .stopped, .failed:
-            await perform("Couldn’t start Mihomo") { try await start() }
+            await perform("Couldn’t start the Clash core") { try await start() }
         case .running:
-            await perform("Couldn’t stop Mihomo") { try await stop() }
+            await perform("Couldn’t stop the Clash core") { try await stop() }
         case .starting, .stopping:
             break
         }
@@ -148,13 +150,13 @@ final class AppModel {
     func choose_binary() {
         guard !is_busy, !shutting_down else { return }
         let panel = NSOpenPanel()
-        panel.message = "Choose the Mihomo executable for this Mac."
-        panel.prompt = "Choose Mihomo"
+        panel.message = "Choose a Clash core executable for this Mac."
+        panel.prompt = "Choose Binary"
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard FileManager.default.isExecutableFile(atPath: url.path) else {
-            present("Mihomo binary", ClashyError("The selected file is not executable."))
+            present("Clash core executable", ClashyError("The selected file is not executable."))
             return
         }
         change_preferences { $0.executable_path = url.path }
@@ -188,7 +190,7 @@ final class AppModel {
     }
 
     func save_overrides(_ overrides: CoreOverrides) async -> Bool {
-        await perform("Couldn’t apply Mihomo settings") {
+        await perform("Couldn’t apply Clash settings") {
             var mode_only = settings.overrides
             mode_only.mode = overrides.mode
             var candidate = saved
@@ -308,9 +310,39 @@ final class AppModel {
         guard let runtime, has_live_core else { return }
         do {
             try await runtime.api.close(id)
-            if self.runtime?.process === runtime.process { connections.removeAll { $0.id == id } }
+            guard self.runtime?.process === runtime.process else { return }
+            connections_revision += 1
+            connections.removeAll { $0.id == id }
         } catch {
             present("Couldn’t close the connection", error)
+        }
+    }
+
+    func close_filtered_connections(_ ids: Set<Connection.ID>) async -> Bool {
+        guard let runtime, has_live_core, !ids.isEmpty else { return false }
+        return await perform("Couldn’t close all matching connections") {
+            var closed = Set<Connection.ID>()
+            defer {
+                if self.runtime?.process === runtime.process, !closed.isEmpty {
+                    connections_revision += 1
+                    connections.removeAll { closed.contains($0.id) }
+                }
+            }
+            for id in ids {
+                try await runtime.api.close(id)
+                closed.insert(id)
+            }
+        }
+    }
+
+    func close_all_connections() async -> Bool {
+        guard let runtime, has_live_core, !connections.isEmpty else { return false }
+        return await perform("Couldn’t close all connections") {
+            try await runtime.api.close_all_connections()
+            guard self.runtime?.process === runtime.process else { return }
+            connections_revision += 1
+            connections = []
+            connection_sample_time = nil
         }
     }
 
@@ -352,7 +384,7 @@ final class AppModel {
     }
 
     // General preferences can change while a configuration transaction awaits
-    // Mihomo or the proxy helper. Only commit the fields owned by that transaction.
+    // the core or the proxy helper. Only commit the fields owned by that transaction.
     private func commit_configuration(_ candidate: SavedState) throws {
         var next = candidate
         next.settings = saved.settings
@@ -414,7 +446,7 @@ final class AppModel {
         } else {
             yaml = try await compile(candidate, upstream: upstream, port: runtime.api.port, secret: runtime.api.secret)
         }
-        guard self.runtime?.process === runtime.process else { throw ClashyError("Mihomo stopped during the update.") }
+        guard self.runtime?.process === runtime.process else { throw ClashyError("The Clash core stopped during the update.") }
         let old_status = status
         let proxy_was_enabled = system_proxy_on
         var did_touch_proxy = false
@@ -426,8 +458,8 @@ final class AppModel {
                 try await runtime.api.reload(yaml)
             }
             let current = try await runtime.api.status()
-            guard self.runtime?.process === runtime.process else { throw ClashyError("Mihomo stopped during the update.") }
-            if let mode_change, current.mode != mode_change { throw ClashyError("Mihomo did not apply the routing mode.") }
+            guard self.runtime?.process === runtime.process else { throw ClashyError("The Clash core stopped during the update.") }
+            if let mode_change, current.mode != mode_change { throw ClashyError("The Clash core did not apply the routing mode.") }
             try validate_listener_overrides(candidate.settings.overrides, current)
             if proxy_was_enabled { try validate_local_proxy_access(current) }
             if proxy_was_enabled && (
@@ -468,7 +500,7 @@ final class AppModel {
 
     private func start() async throws {
         guard let binary = settings.executable_path, saved.active != nil else {
-            throw ClashyError("Choose a Mihomo binary and add a subscription to get started.")
+            throw ClashyError("Choose a Clash core executable and add a subscription to get started.")
         }
         phase = .starting
         live_error = nil
@@ -483,7 +515,7 @@ final class AppModel {
             try reserved_port.release()
             let startup_time = Date.now
             let process = try CoreProcess(binary: binary, files: files)
-            let api = MihomoAPI(port: port, secret: secret)
+            let api = CoreAPI(port: port, secret: secret)
             let new_runtime = Runtime(process: process, api: api, yaml: yaml)
             pending = new_runtime
             watch_output(new_runtime)
@@ -496,11 +528,11 @@ final class AppModel {
             }
             guard let handshake, process.is_running else {
                 let last = logs.last(where: { $0.time >= startup_time })?.message
-                throw ClashyError(last ?? "Mihomo did not open its local controller. Check the Logs view for details.")
+                throw ClashyError(last ?? "The Clash core did not open its local controller. Check the Logs view for details.")
             }
             let current = try await api.status()
             try validate_listener_overrides(settings.overrides, current)
-            guard process.is_running else { throw ClashyError("Mihomo exited during startup.") }
+            guard process.is_running else { throw ClashyError("The Clash core exited during startup.") }
             runtime = new_runtime
             version = handshake.version
             status = current
@@ -560,17 +592,17 @@ final class AppModel {
         ]
         for (label, requested, running) in ports {
             if let requested, requested != running {
-                throw ClashyError("Mihomo could not apply the \(label) port \(requested). Check the Logs view for details.")
+                throw ClashyError("The Clash core could not apply the \(label) port \(requested). Check the Logs view for details.")
             }
         }
     }
 
     private func enable_system_proxy(_ status: CoreStatus, bypasses: [String]? = nil) async throws {
         guard let process = runtime?.process, process.is_running else {
-            throw ClashyError("Mihomo must be running to enable the system proxy.")
+            throw ClashyError("Start the Clash core before enabling the system proxy.")
         }
         guard let ports = status.ports else {
-            throw ClashyError("Enable a mixed, HTTP, or SOCKS port in Mihomo settings first.")
+            throw ClashyError("Enable a mixed, HTTP, or SOCKS port in Clash settings first.")
         }
         guard let host = status.local_proxy_host else {
             throw ClashyError("The configured proxy listens on a specific LAN address. Set bind-address to a loopback address or a wildcard to use the system proxy.")
@@ -583,7 +615,7 @@ final class AppModel {
         do {
             try await system_proxy.enable(ports, host: host, bypasses: bypasses ?? settings.bypasses)
             guard runtime?.process === process, process.is_running else {
-                throw ClashyError("Mihomo stopped while enabling the system proxy.")
+                throw ClashyError("The Clash core stopped while enabling the system proxy.")
             }
         } catch {
             try? await system_proxy.restore()
@@ -601,7 +633,7 @@ final class AppModel {
         let denied = status.lan_disallowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? false
         guard allowed && !denied else {
             let prefix = loopback == "::1" ? "::1/128" : "127.0.0.1/32"
-            throw ClashyError("Mihomo’s LAN ranges block the system proxy. Allow \(prefix) to use the local listener.")
+            throw ClashyError("The configured LAN ranges block the system proxy. Allow \(prefix) to use the local listener.")
         }
     }
 
@@ -637,9 +669,9 @@ final class AppModel {
                 defer { phase = .failed }
                 do {
                     try await restore_system_proxy()
-                    present("Mihomo stopped", ClashyError("Check the Logs view for details."))
+                    present("The Clash core stopped", ClashyError("Check the Logs view for details."))
                 } catch {
-                    present("Mihomo stopped and the system proxy is still enabled", error)
+                    present("The Clash core stopped and the system proxy is still enabled", error)
                 }
             }
         }
@@ -693,9 +725,11 @@ final class AppModel {
     }
 
     private func refresh_connections(_ source: Runtime) async {
+        // A snapshot requested before a close may still contain the closed connections.
+        let revision = connections_revision
         do {
             let result = try await source.api.connections()
-            guard !Task.isCancelled, runtime?.process === source.process else { return }
+            guard !Task.isCancelled, runtime?.process === source.process, revision == connections_revision else { return }
             let now = ContinuousClock.now
             var next = result.connections ?? []
             if let sample_time = connection_sample_time, !connections.isEmpty, !next.isEmpty {

@@ -43,8 +43,8 @@ private struct GeneralSettings: View {
                 if model.login_status == .requiresApproval {
                     Button("Open Login Items Settings") { SMAppService.openSystemSettingsLoginItems() }
                 }
-                Toggle("Start Mihomo when Clashy opens", isOn: preference(\.start_core_on_launch))
-                Toggle("Enable system proxy when Mihomo starts", isOn: preference(\.enable_proxy_on_start))
+                Toggle("Start the Clash core when Clashy opens", isOn: preference(\.start_core_on_launch))
+                Toggle("Enable system proxy when the Clash core starts", isOn: preference(\.enable_proxy_on_start))
             }
         }
         .formStyle(.grouped)
@@ -70,7 +70,7 @@ private struct SystemProxySettings: View {
                 get: { model.settings.restore_proxy_on_quit ?? true },
                 set: { value in model.change_preferences { $0.restore_proxy_on_quit = value } }
             ))
-            Text("Mihomo still stops when Clashy quits. If you leave the proxy on, apps that use it may lose connectivity until Mihomo starts again.")
+            Text("Quitting Clashy stops the Clash core. If you leave the proxy on, apps that use it may lose connectivity until the core restarts.")
                 .font(.subheadline).foregroundStyle(.secondary)
             Divider()
             Text("Bypass Proxy for Hosts & Domains").font(.headline)
@@ -227,9 +227,9 @@ private struct OverwriteSettings: View {
             }
             Group {
                 if is_yaml {
-                    Text("Apply YAML changes before Mihomo settings. Leave the editor blank to use the subscription config.")
+                    Text("Clashy applies YAML changes before Clash core overrides. Leave the editor blank to skip the overlay.")
                 } else {
-                    Text("Define `overwrite(upstream)` to return a new configuration. The upstream object is read-only. Mihomo settings apply after the script.")
+                    Text("Define `overwrite(upstream)` to return a new configuration. The upstream object is read-only. Clash core overrides apply after the script.")
                 }
             }
             .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -275,7 +275,7 @@ private struct YAMLOverlayHelp: View {
             Text("YAML Overlay Syntax").font(.title2.weight(.semibold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Clashy applies the overlay to the latest subscription before applying Mihomo settings. You can include any of these operations. They run in the order shown.")
+                    Text("Clashy applies the overlay to the latest subscription, then applies your Clash core overrides. You can include any of these operations. They run in the order shown.")
                     Text("**merge** updates nested mappings. Scalars, lists, and nulls replace the values at their keys.")
                     Text("**prepend** and **append** map configuration paths to lists. They insert items in the order you write them and create lists at missing paths.")
                     Text("**remove** takes a list of paths to delete. Missing fields are ignored.")

@@ -63,7 +63,7 @@ struct CoreSettingsView: View {
         let valid_ranges = draft.wrappedValue.allowed_lan_ranges.allSatisfy(\.is_valid)
         let changed = proposed != model.settings.overrides
         VStack(spacing: 0) {
-            PageHeading(title: "Mihomo", subtitle: "Core executable and runtime settings") {
+            PageHeading(title: "Clash", subtitle: "Core executable and runtime settings") {
                 if applying { ProgressView().controlSize(.small) }
                 Button("Revert Edits") { edits = nil }
                     .disabled(!changed)
@@ -81,7 +81,7 @@ struct CoreSettingsView: View {
             }
             Form {
                 Section {
-                    LabeledContent("Mihomo binary") {
+                    LabeledContent("Clash core executable") {
                         Text(model.settings.executable_path ?? "No binary selected")
                             .foregroundStyle(.secondary)
                             .truncationMode(.middle).lineLimit(1).textSelection(.enabled)
@@ -89,7 +89,7 @@ struct CoreSettingsView: View {
                     }
                 } footer: {
                     if model.has_live_core {
-                        Text("A new binary takes effect the next time you start Mihomo.")
+                        Text("Clashy uses the new executable the next time you start the core.")
                     }
                 }
 

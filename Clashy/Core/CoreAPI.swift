@@ -170,7 +170,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-struct MihomoAPI: Sendable {
+struct CoreAPI: Sendable {
     let port: UInt16
     let secret: String
     private let session: URLSession
@@ -218,6 +218,12 @@ struct MihomoAPI: Sendable {
 
     func close(_ id: String) async throws {
         var url = request("connections", segment: id)
+        url.httpMethod = "DELETE"
+        _ = try await send(url)
+    }
+
+    func close_all_connections() async throws {
+        var url = request("connections")
         url.httpMethod = "DELETE"
         _ = try await send(url)
     }
@@ -277,14 +283,14 @@ struct MihomoAPI: Sendable {
 
     private func validate(_ response: URLResponse, data: Data) throws {
         guard let http = response as? HTTPURLResponse else {
-            throw ClashyError("The Mihomo controller returned an invalid response.")
+            throw ClashyError("The Clash controller returned an invalid response.")
         }
         guard (200..<300).contains(http.statusCode) else {
             struct Failure: Decodable { let message: String }
             if let error = try? JSONDecoder().decode(Failure.self, from: data) {
                 throw ClashyError(error.message)
             }
-            throw ClashyError("The Mihomo controller returned HTTP \(http.statusCode).")
+            throw ClashyError("The Clash controller returned HTTP \(http.statusCode).")
         }
     }
 }

@@ -9,7 +9,7 @@ enum ClashyEntry {
         switch arguments.dropFirst().first {
         case "--compile-config" where arguments.count == 4:
             exit(Helper.compile(input: arguments[2], output: arguments[3]))
-        case "--supervise-mihomo" where arguments.count == 5:
+        case "--supervise-core" where arguments.count == 5:
             exit(Helper.supervise(executable: arguments[2], directory: arguments[3], config: arguments[4]))
         default:
             ClashyApp.main()
@@ -122,7 +122,7 @@ struct ClashyApp: App {
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(.presented)
         .commands {
-            MihomoCommands(model: delegate.model)
+            CoreCommands(model: delegate.model)
         }
 
         Settings {
@@ -166,12 +166,12 @@ private extension Appearance {
     }
 }
 
-private struct MihomoCommands: Commands {
+private struct CoreCommands: Commands {
     let model: AppModel
 
     var body: some Commands {
-        CommandMenu("Mihomo") {
-            Button(model.has_live_core ? "Stop Mihomo" : "Start Mihomo") {
+        CommandMenu("Clash") {
+            Button(model.core_action_title) {
                 Task { await model.toggle_core() }
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])

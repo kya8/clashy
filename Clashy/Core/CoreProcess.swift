@@ -14,7 +14,7 @@ enum Helper {
         }
     }
 
-    // A private pipe is held open by the UI. EOF also stops Mihomo after a force quit.
+    // A private pipe is held open by the UI. EOF also stops the core after a force quit.
     static func supervise(executable: String, directory: String, config: String) -> Int32 {
         let child = Process()
         child.executableURL = URL(filePath: executable)
@@ -54,7 +54,7 @@ final class CoreProcess {
 
     init(binary: String, files: AppFiles) throws {
         guard FileManager.default.isExecutableFile(atPath: binary) else {
-            throw ClashyError("Choose an executable binary in the Mihomo sidebar section.")
+            throw ClashyError("Select Clash in the sidebar and choose a valid core executable.")
         }
         let log_pipe = Pipe()
         let (stream, continuation) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(256))
@@ -69,7 +69,7 @@ final class CoreProcess {
             }
         }
         process.executableURL = Bundle.main.executableURL
-        process.arguments = ["--supervise-mihomo", binary, files.core.path, files.config.path]
+        process.arguments = ["--supervise-core", binary, files.core.path, files.config.path]
         process.standardInput = lifeline
         process.standardOutput = log_pipe
         process.standardError = log_pipe

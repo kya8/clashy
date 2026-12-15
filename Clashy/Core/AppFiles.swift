@@ -72,7 +72,7 @@ struct AppFiles: Sendable {
         return Self(root: URL.applicationSupportDirectory.appending(path: "clashy", directoryHint: .isDirectory))
     }
 
-    var core: URL { root.appending(path: "mihomo", directoryHint: .isDirectory) }
+    var core: URL { root.appending(path: "core", directoryHint: .isDirectory) }
     var config: URL { core.appending(path: "config.yaml") }
     var proxy_recovery: URL { root.appending(path: "system-proxy.plist") }
     private var state: URL { root.appending(path: "state.json") }
@@ -118,7 +118,7 @@ enum SubscriptionDownload {
         let client = URLSession(configuration: client_config)
         defer { client.invalidateAndCancel() }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.setValue("clashy/0.1 (Mihomo)", forHTTPHeaderField: "User-Agent")
+        request.setValue("clashy/0.1 (Clash)", forHTTPHeaderField: "User-Agent")
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {

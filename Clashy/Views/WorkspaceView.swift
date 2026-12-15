@@ -35,7 +35,7 @@ struct WorkspaceView: View {
                             .fill(status_color)
                             .frame(width: 7, height: 7)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Mihomo").font(.subheadline.weight(.semibold))
+                            Text("Clash core").font(.subheadline.weight(.semibold))
                             Text(model.phase.rawValue).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 2)
@@ -58,7 +58,7 @@ struct WorkspaceView: View {
                 case .overview: OverviewView()
                 case .proxies: ProxiesView()
                 case .subscriptions: SubscriptionsView()
-                case .mihomo: CoreSettingsView(edits: $core_edits)
+                case .clash: CoreSettingsView(edits: $core_edits)
                 case .rules: RulesView()
                 case .connections: ConnectionsView()
                 case .logs: LogsView()
@@ -75,7 +75,7 @@ struct WorkspaceView: View {
                     .labelsHidden()
                     .fixedSize()
                     .disabled(!model.has_live_core || model.is_busy)
-                    .help("Mihomo routing mode")
+                    .help("Clash routing mode")
                 }
                 ToolbarSpacer(.fixed, placement: .primaryAction)
                 ToolbarItem(placement: .primaryAction) {
@@ -194,30 +194,40 @@ struct OverviewView: View {
             .frame(maxWidth: 1150, alignment: .leading)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            PageHeading(title: "Overview", subtitle: "Mihomo status and traffic") {}
+            PageHeading(title: "Overview", subtitle: "Clash core status and traffic") {}
                 .background(Color.workspace_background)
         }
     }
 
     private var routing_detail: String {
-        guard model.has_live_core else { return "Mihomo is stopped" }
+        guard model.has_live_core else { return "Clash is stopped" }
         if let count = model.rule_count { return "\(count.formatted()) rules" }
         return "\(model.groups.count.formatted()) proxy groups"
+    }
+
+    private func core_summary(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 9) {
+                Text(title).font(.system(size: 20, weight: .semibold))
+                StatusPill(title: model.phase.rawValue, color: model.has_live_core ? .blue : .secondary)
+            }
+            Text(model.version.map { "Version \($0)" } ?? model.saved.active?.name ?? "Local proxy engine")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 
     private var hero: some View {
         Surface(padding: 20) {
             HStack(spacing: 15) {
-                BrandMark(size: 51)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 9) {
-                        Text("Mihomo").font(.system(size: 20, weight: .semibold))
-                        StatusPill(title: model.phase.rawValue, color: model.has_live_core ? .blue : .secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 15) {
+                        BrandMark(size: 51)
+                        core_summary("Clash core")
                     }
-                    Text(model.version.map { "Version \($0)" } ?? model.saved.active?.name ?? "Local proxy engine")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    core_summary("Clash")
                 }
-                Spacer(minLength: 12)
+                Spacer(minLength: 0)
                 if model.has_live_core || model.system_proxy_on {
                     Toggle("System Proxy", isOn: Binding(
                         get: { model.system_proxy_on },
@@ -229,6 +239,7 @@ struct OverviewView: View {
                     ))
                     .toggleStyle(.switch)
                     .controlSize(.small)
+                    .fixedSize()
                     .disabled(!model.can_change_proxy)
                     Divider().frame(height: 26)
                 }
@@ -238,7 +249,7 @@ struct OverviewView: View {
                 Button {
                     Task { await model.toggle_core() }
                 } label: {
-                    Label(model.has_live_core ? "Stop Mihomo" : "Start Mihomo",
+                    Label(model.core_action_title,
                           systemImage: model.has_live_core ? "stop.fill" : "play.fill")
                 }
                 .buttonStyle(.borderedProminent)
@@ -253,7 +264,7 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Get Started").font(.headline)
                 HStack(spacing: 9) {
-                    Label("Mihomo executable", systemImage: model.settings.executable_path == nil ? "circle" : "checkmark.circle.fill")
+                    Label("Clash core executable", systemImage: model.settings.executable_path == nil ? "circle" : "checkmark.circle.fill")
                         .symbolRenderingMode(.hierarchical)
                     Spacer()
                     if model.settings.executable_path == nil {

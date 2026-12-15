@@ -109,7 +109,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
 private extension AppModel {
     var menu_status: String {
-        "Mihomo \(phase.rawValue.lowercased()) · System proxy \(system_proxy_on ? "on" : "off")"
+        "Clash core \(phase.rawValue.lowercased()) · System proxy \(system_proxy_on ? "on" : "off")"
     }
 }
 
@@ -125,7 +125,7 @@ private struct StatusMenu: View {
         Button("Settings…") { controller.show_settings() }
             .keyboardShortcut(",")
         Divider()
-        Button(model.has_live_core ? "Stop Mihomo" : "Start Mihomo") {
+        Button(model.core_action_title) {
             Task { await model.toggle_core() }
         }
         .disabled(model.is_busy || !model.ready_to_start)

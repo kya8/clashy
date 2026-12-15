@@ -20,8 +20,8 @@ struct RulesView: View {
                     .disabled(!model.has_live_core)
             }
             if !model.has_live_core {
-                EmptyPage(title: "Mihomo is stopped", icon: "list.bullet.rectangle",
-                          message: "Start Mihomo to inspect the active rules.")
+                EmptyPage(title: "Clash is stopped", icon: "list.bullet.rectangle",
+                          message: "Start Clash to inspect the active rules.")
             } else {
                 VStack(spacing: 0) {
                     if let browser {

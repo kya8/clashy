@@ -39,7 +39,7 @@ struct ProxiesView: View {
                 .disabled(!model.has_live_core)
             }
             if !model.has_live_core {
-                EmptyPage(title: "Mihomo is stopped", icon: "arrow.triangle.branch", message: "Start Mihomo to see your proxy groups.")
+                EmptyPage(title: "Clash is stopped", icon: "arrow.triangle.branch", message: "Start Clash to see your proxy groups.")
             } else if let group = active_group {
                 HSplitView {
                     groups_panel(group)
@@ -96,7 +96,7 @@ struct ProxiesView: View {
                     }
                 }
                 .lineLimit(1)
-                .help(group.is_selector ? group.name : "\(group.name) · Managed by Mihomo")
+                .help(group.is_selector ? group.name : "\(group.name) · Managed by Clash")
                 Spacer(minLength: 0)
                 FilterField(title: "Filter proxies", text: $filter, width: 142)
             }

@@ -16,7 +16,7 @@ struct RulePage: Sendable {
     var last: Int { first + rows.count - 1 }
 }
 
-// Mihomo's /rules endpoint returns the entire list. Keep that snapshot and its
+// The /rules endpoint returns the entire list. Keep that snapshot and its
 // search index off the main actor, only for the lifetime of the Rules page.
 actor RuleBrowser {
     private let rules: [RouteRule]
