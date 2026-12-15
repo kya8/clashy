@@ -13,9 +13,7 @@ private enum ProxyLayout: String {
 
 struct ProxiesView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("proxy_layout") private var layout = ProxyLayout.lines
     @State private var selection: String?
-    @State private var filter = ""
 
     private var active_group: ProxyGroup? {
         model.groups.first { $0.id == selection } ?? model.groups.first(where: \.is_selector) ?? model.groups.first
@@ -24,15 +22,6 @@ struct ProxiesView: View {
     var body: some View {
         VStack(spacing: 0) {
             PageHeading(title: "Proxies") {
-                Picker("View as", selection: $layout) {
-                    Label("Lines", systemImage: "list.bullet").tag(ProxyLayout.lines)
-                    Label("Cards", systemImage: "square.grid.2x2").tag(ProxyLayout.cards)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .labelStyle(.iconOnly)
-                .fixedSize()
-                .help("Show lines or cards")
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     Task { await model.refresh_groups() }
                 }
@@ -42,10 +31,12 @@ struct ProxiesView: View {
                 EmptyPage(title: "Clash is stopped", icon: "arrow.triangle.branch", message: "Start Clash to see your proxy groups.")
             } else if let group = active_group {
                 HSplitView {
-                    groups_panel(group)
-                        .frame(minWidth: 204, idealWidth: layout == .cards ? 390 : 260)
-                    targets_panel(group)
-                        .frame(minWidth: 275, maxWidth: .infinity)
+                    groups_panel(group, layout: .lines)
+                    // Keep the pane width when resetting the group's filter and scroll position.
+                    VStack {
+                        ProxyTargets(group: group).id(group.id)
+                    }
+                    .frame(minWidth: 275, maxWidth: .infinity)
                 }
                 .background(.background)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -57,10 +48,9 @@ struct ProxiesView: View {
                           message: "The active configuration has no proxy groups.")
             }
         }
-        .onChange(of: active_group?.id) { filter = "" }
     }
 
-    private func groups_panel(_ current: ProxyGroup) -> some View {
+    private func groups_panel(_ current: ProxyGroup, layout: ProxyLayout) -> some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Groups").font(.headline)
@@ -70,7 +60,7 @@ struct ProxiesView: View {
             .frame(height: 56)
             .padding(.horizontal, 16)
             Divider()
-            items {
+            ProxyGrid(layout: layout) {
                 ForEach(model.groups) { group in
                     ProxyItem(layout: layout, name: group.name, type: group.type,
                               target: group.now, selected: group.id == current.id) {
@@ -80,34 +70,72 @@ struct ProxiesView: View {
             }
         }
         .background(.primary.opacity(0.025))
+        .frame(minWidth: 204, idealWidth: layout == .cards ? 390 : 260)
+    }
+}
+
+private struct ProxyTargets: View {
+    let group: ProxyGroup
+    @Environment(AppModel.self) private var model
+    @AppStorage("proxy_layout") private var layout = ProxyLayout.lines
+    @State private var filter = ""
+    @State private var position = ScrollPosition(idType: Int.self)
+
+    @ViewBuilder private var controls: some View {
+        Picker("View as", selection: $layout) {
+            Label("Lines", systemImage: "list.bullet").tag(ProxyLayout.lines)
+            Label("Cards", systemImage: "square.grid.2x2").tag(ProxyLayout.cards)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .labelStyle(.iconOnly)
+        .fixedSize()
+        .help("Show proxies as lines or cards")
+        FilterField(title: "Filter proxies", text: $filter, width: 142)
     }
 
-    private func targets_panel(_ group: ProxyGroup) -> some View {
+    var body: some View {
         let all = group.all ?? []
         let targets = filter.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(filter) }
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(group.name).font(.headline)
+                        .help(group.is_selector ? group.name : "\(group.name) · Managed by Clash")
                     if let target = group.now, !target.isEmpty {
-                        Text("Current · \(target)").font(.caption).foregroundStyle(.secondary)
+                        let visible_index = targets.firstIndex(of: target)
+                        let index = visible_index ?? all.firstIndex(of: target)
+                        Button("Current · \(target)") {
+                            guard let index else { return }
+                            if visible_index == nil { filter = "" }
+                            withAnimation { position.scrollTo(id: index, anchor: .center) }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.caption)
+                        .foregroundStyle(.tint)
+                        .help("Scroll to \(target)")
+                        .disabled(index == nil)
                     } else {
                         Text(group.type).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .lineLimit(1)
-                .help(group.is_selector ? group.name : "\(group.name) · Managed by Clash")
+                .frame(minWidth: 92, alignment: .leading)
                 Spacer(minLength: 0)
-                FilterField(title: "Filter proxies", text: $filter, width: 142)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { controls }
+                    VStack(alignment: .trailing, spacing: 4) { controls }.padding(.vertical, 6)
+                }
+                .layoutPriority(1)
             }
-            .frame(height: 56)
+            .frame(minHeight: 56)
             .padding(.horizontal, 12)
             Divider()
             if targets.isEmpty {
                 EmptyPage(title: filter.isEmpty ? "No proxies" : "No matching proxies", icon: "magnifyingglass",
                           message: filter.isEmpty ? "This group has no targets." : "Try another name.")
             } else {
-                items {
+                ProxyGrid(layout: layout) {
                     ForEach(targets.enumerated(), id: \.offset) { _, name in
                         ProxyItem(layout: layout, name: name, type: model.proxy_types[name] ?? "Proxy",
                                   target: nil, selected: group.now == name, action: group.is_selector ? {
@@ -115,16 +143,22 @@ struct ProxiesView: View {
                                   } : nil)
                     }
                 }
-                .id(group.id)
+                .scrollPosition($position)
             }
         }
     }
+}
 
-    private func items(@ViewBuilder content: () -> some View) -> some View {
+private struct ProxyGrid<Content: View>: View {
+    let layout: ProxyLayout
+    @ViewBuilder var content: Content
+
+    var body: some View {
         ScrollView {
             LazyVGrid(columns: layout.columns, spacing: layout == .cards ? 10 : 4) {
-                content()
+                content
             }
+            .scrollTargetLayout()
             .padding(10)
         }
     }
