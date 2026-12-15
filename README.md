@@ -3,8 +3,8 @@
 Clashy is a native SwiftUI client for Clash on macOS 27 and later.
 
 <p align="center">
-    <img src="doc/image/clashy-main-light.png" width="48%" alt="Light" />
-    <img src="doc/image/clashy-main-dark.png" width="48%" alt="Dark" />
+    <img src="doc/image/clashy-main-light.jxl" width="48%" alt="Light" />
+    <img src="doc/image/clashy-main-dark.jxl" width="48%" alt="Dark" />
 </p>
 
 # Download

@@ -70,7 +70,7 @@ icon when all windows are closed.
 Click the menu bar icon to reopen the main window. Right-click or Control-click
 it to open Settings, start or stop the core, toggle the system proxy, or quit.
 
-![Summit, Scout, and Split menu bar states](image/menu-bar-icons.png)
+![Summit, Scout, and Split menu bar states](image/menu-bar-icons.jxl)
 
 - With the system proxy off, Summit and Split show hollow nodes when the
   core is stopped and filled nodes when it runs. Scout closes its eyes
