@@ -43,7 +43,10 @@ final class AppModel {
     private(set) var version: String?
     private(set) var status: CoreStatus?
     private(set) var groups: [ProxyGroup] = []
-    private(set) var proxy_types: [String: String] = [:]
+    private(set) var proxy_targets: [String: ProxyTarget] = [:]
+    private(set) var testing_proxies = Set<String>()
+    private var pending_tests: ArraySlice<(name: String, group: ProxyGroup)> = []
+    private var latency_jobs: [String: Task<Void, Never>] = [:]
     private var groups_revision = 0
     private(set) var rule_count: Int?
     private(set) var rules_revision = 0
@@ -365,6 +368,44 @@ final class AppModel {
         }
     }
 
+    func test_latency(_ names: [String], in group: ProxyGroup) {
+        guard has_live_core, !is_busy, !shutting_down else { return }
+        for name in names where proxy_targets[name]?.is_endpoint == true {
+            if testing_proxies.insert(name).inserted {
+                pending_tests.append((name, group))
+            }
+        }
+        start_pending_tests()
+    }
+
+    private func start_pending_tests() {
+        guard let api = runtime?.api else { return }
+        // Leave controller connections available for live traffic and other commands.
+        while latency_jobs.count < 4, let (name, group) = pending_tests.popFirst() {
+            guard let target = proxy_targets[name], target.is_endpoint else {
+                testing_proxies.remove(name)
+                continue
+            }
+            latency_jobs[name] = Task {
+                let delay = try? await api.test_latency(name, provider: target.provider, in: group)
+                guard !Task.isCancelled else { return }
+                latency_jobs[name] = nil
+                testing_proxies.remove(name)
+                groups_revision += 1
+                proxy_targets[name]?.record(delay, in: group)
+                start_pending_tests()
+                if testing_proxies.isEmpty { await refresh_groups() }
+            }
+        }
+    }
+
+    private func cancel_latency_tests() {
+        for job in latency_jobs.values { job.cancel() }
+        latency_jobs.removeAll()
+        pending_tests.removeAll()
+        testing_proxies.removeAll()
+    }
+
     func close_connection(_ id: String) async {
         guard let runtime, has_live_core else { return }
         do {
@@ -411,11 +452,11 @@ final class AppModel {
         let revision = groups_revision
         do {
             let next = try await runtime.api.proxies()
-            guard self.runtime?.process === runtime.process, revision == groups_revision else { return }
-            groups = next.groups
-            proxy_types = next.types
+            guard !Task.isCancelled, self.runtime?.process === runtime.process, revision == groups_revision else { return }
+            if groups != next.groups { groups = next.groups }
+            if proxy_targets != next.targets { proxy_targets = next.targets }
         } catch {
-            if self.runtime?.process === runtime.process { live_error = error.localizedDescription }
+            if !Task.isCancelled, self.runtime?.process === runtime.process { live_error = error.localizedDescription }
         }
     }
 
@@ -521,6 +562,7 @@ final class AppModel {
             if let mode_change {
                 try await runtime.api.set_mode(mode_change)
             } else {
+                cancel_latency_tests()
                 try await runtime.api.reload(yaml)
             }
             let current = try await runtime.api.status()
@@ -632,13 +674,14 @@ final class AppModel {
     }
 
     private func detach() {
+        cancel_latency_tests()
         runtime?.api.invalidate()
         runtime = nil
         update_live_monitoring()
         version = nil
         status = nil
         groups = []
-        proxy_types = [:]
+        proxy_targets = [:]
         invalidate_rules()
         downloaded = 0
         uploaded = 0

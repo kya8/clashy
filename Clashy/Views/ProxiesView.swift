@@ -46,6 +46,13 @@ struct ProxiesView: View {
                           message: "The active configuration has no proxy groups.")
             }
         }
+        .task(id: model.workspace_visible && model.has_live_core) {
+            // Read the core's history and automatic selections without starting a test.
+            while model.workspace_visible, model.has_live_core, !Task.isCancelled {
+                await model.refresh_groups()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
     }
 
     private func columns(_ group: ProxyGroup, width: CGFloat) -> some View {
@@ -121,22 +128,32 @@ private struct ProxyTargets: View {
     @State private var filter = ""
     @State private var position = ScrollPosition(idType: Int.self)
 
-    @ViewBuilder private var controls: some View {
-        Picker("View as", selection: $layout) {
-            Label("Lines", systemImage: "list.bullet").tag(ProxyLayout.lines)
-            Label("Cards", systemImage: "square.grid.2x2").tag(ProxyLayout.cards)
+    @ViewBuilder private func controls(_ endpoints: [String]) -> some View {
+        HStack(spacing: 8) {
+            let title = filter.isEmpty ? "Test latency for all endpoints" : "Test latency for matching endpoints"
+            Button(title, systemImage: "gauge.with.dots.needle.50percent") {
+                model.test_latency(endpoints, in: group)
+            }
+            .labelStyle(.iconOnly)
+            .help(title)
+            .disabled(model.is_busy || endpoints.isEmpty || !model.testing_proxies.isDisjoint(with: endpoints))
+            Picker("View as", selection: $layout) {
+                Label("Lines", systemImage: "list.bullet").tag(ProxyLayout.lines)
+                Label("Cards", systemImage: "square.grid.2x2").tag(ProxyLayout.cards)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .labelStyle(.iconOnly)
+            .fixedSize()
+            .help("Show proxies as lines or cards")
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .labelStyle(.iconOnly)
-        .fixedSize()
-        .help("Show proxies as lines or cards")
         FilterField(title: "Filter proxies", text: $filter, width: 142)
     }
 
     var body: some View {
-        let all = group.all ?? []
+        let all = group.all
         let targets = filter.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(filter) }
+        let endpoints = targets.filter { model.proxy_targets[$0]?.is_endpoint == true }
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -163,8 +180,8 @@ private struct ProxyTargets: View {
                 .frame(minWidth: 92, alignment: .leading)
                 Spacer(minLength: 0)
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { controls }
-                    VStack(alignment: .trailing, spacing: 4) { controls }.padding(.vertical, 6)
+                    HStack(spacing: 8) { controls(endpoints) }
+                    VStack(alignment: .trailing, spacing: 4) { controls(endpoints) }.padding(.vertical, 6)
                 }
                 .layoutPriority(1)
             }
@@ -177,8 +194,13 @@ private struct ProxyTargets: View {
             } else {
                 ProxyGrid(layout: layout) {
                     ForEach(targets.enumerated(), id: \.offset) { _, name in
-                        ProxyItem(layout: layout, name: name, type: model.proxy_types[name] ?? "Proxy",
-                                  target: nil, selected: group.now == name, action: group.is_selector ? {
+                        let proxy = model.proxy_targets[name]
+                        let endpoint = proxy?.is_endpoint == true
+                        let current = endpoint ? nil : model.groups.first { $0.id == name }?.now
+                        ProxyItem(layout: layout, name: name, type: proxy?.type ?? "Proxy",
+                                  target: current, selected: group.now == name,
+                                  latency: endpoint ? LatencyButton(name: name, group: group) : nil,
+                                  action: group.is_selector ? {
                                       Task { await model.choose_proxy(name, group: group) }
                                   } : nil)
                     }
@@ -186,6 +208,40 @@ private struct ProxyTargets: View {
                 .scrollPosition($position)
             }
         }
+    }
+}
+
+private struct LatencyButton: View {
+    let name: String
+    let group: ProxyGroup
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let testing = model.testing_proxies.contains(name)
+        let delay = model.proxy_targets[name]?.latency(in: group)
+        let (label, color): (String, Color) = if testing {
+            ("Testing…", .accentColor)
+        } else if let delay {
+            delay > 0 ? ("\(delay) ms", .green) : ("Failed", .red)
+        } else {
+            ("Test", .cyan)
+        }
+        Button {
+            model.test_latency([name], in: group)
+        } label: {
+            Text(label)
+                .font(.subheadline.weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .padding(.horizontal, 6)
+                .frame(minWidth: 44, minHeight: 22, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(testing || model.is_busy)
+        .accessibilityLabel("Test latency for \(name)")
+        .accessibilityValue(label)
+        .help("Test latency for \(name)")
     }
 }
 
@@ -210,6 +266,7 @@ private struct ProxyItem: View {
     let type: String
     let target: String?
     let selected: Bool
+    var latency: LatencyButton? = nil
     let action: (() -> Void)?
     @State private var hovered = false
 
@@ -231,6 +288,9 @@ private struct ProxyItem: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help([name, type, target].compactMap { $0 }.joined(separator: " · "))
+        .overlay(alignment: .bottomTrailing) {
+            latency?.padding(.trailing, 6).padding(.bottom, layout == .cards ? 5 : 3)
+        }
     }
 
     private var label: some View {
@@ -246,7 +306,7 @@ private struct ProxyItem: View {
                     }
                     title.lineLimit(target == nil ? 2 : 1)
                     if target != nil { subtitle }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: latency == nil ? 0 : 14)
                 }
             } else {
                 HStack(spacing: 11) {
@@ -255,14 +315,14 @@ private struct ProxyItem: View {
                         title.lineLimit(1)
                         subtitle
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: latency == nil ? 0 : 58)
                 }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, card ? 10 : 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: card ? 88 : 52)
+        .frame(height: card ? 100 : 52)
         .background {
             if card { shape.fill(.background) }
             if selected { shape.fill(.blue.opacity(hovered ? 0.18 : 0.12)) }

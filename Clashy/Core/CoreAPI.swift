@@ -43,24 +43,72 @@ struct CoreStatus: Decodable {
     }
 }
 
-struct ProxyGroup: Decodable, Identifiable {
+struct ProxyGroup: Identifiable, Equatable {
     var id: String { name }
     let name: String
     let type: String
     var now: String?
-    let all: [String]?
+    let all: [String]
+    let test_url: String
+    let expected_status: String?
 
     var is_selector: Bool { type == "Selector" }
     var is_primary: Bool { is_selector && name.caseInsensitiveCompare("Proxies") == .orderedSame }
 }
 
-struct ProxyResponse: Decodable {
-    let proxies: [String: ProxyGroup]
+struct ProxyTarget: Equatable {
+    let type: String
+    let provider: String?
+    let is_endpoint: Bool
+    var delay: Int?
+    var delays_by_url: [String: Int]
+
+    func latency(in group: ProxyGroup) -> Int? {
+        delays_by_url[group.test_url] ?? delay
+    }
+
+    mutating func record(_ result: Int?, in group: ProxyGroup) {
+        // Mihomo records failed checks as zero in both histories.
+        delay = result ?? 0
+        delays_by_url[group.test_url] = delay
+    }
 }
 
 struct ProxyCatalog {
     let groups: [ProxyGroup]
-    let types: [String: String]
+    let targets: [String: ProxyTarget]
+}
+
+private struct ProxyRecord: Decodable {
+    struct Sample: Decodable { let delay: Int }
+    struct Check: Decodable { let history: [Sample]? }
+
+    let name: String
+    let type: String
+    let now: String?
+    let all: [String]?
+    let testUrl: String?
+    let expectedStatus: String?
+    let history: [Sample]?
+    let extra: [String: Check]?
+
+    var group: ProxyGroup? {
+        guard let all else { return nil }
+        let url = testUrl ?? ""
+        return ProxyGroup(name: name, type: type, now: now, all: all,
+                          test_url: url.isEmpty ? "https://www.gstatic.com/generate_204" : url,
+                          expected_status: expectedStatus)
+    }
+
+    func target(provider: String? = nil) -> ProxyTarget {
+        let is_endpoint = switch type {
+        case "Direct", "Reject", "RejectDrop", "Compatible", "Pass", "PassRule", "Rematch", "Dns": false
+        default: all == nil
+        }
+        return ProxyTarget(type: type, provider: provider, is_endpoint: is_endpoint,
+                           delay: history?.last?.delay,
+                           delays_by_url: extra?.compactMapValues { $0.history?.last?.delay } ?? [:])
+    }
 }
 
 struct RouteRule: Decodable, Identifiable {
@@ -193,13 +241,44 @@ struct CoreAPI: Sendable {
 
     func version() async throws -> CoreVersion { try await get("version", timeout: 1) }
     func status() async throws -> CoreStatus { try await get("configs") }
-    func proxies() async throws -> ProxyCatalog {
+
+    @concurrent func proxies() async throws -> ProxyCatalog {
+        struct ProxyResponse: Decodable { let proxies: [String: ProxyRecord] }
+        struct ProviderResponse: Decodable {
+            struct Provider: Decodable { let proxies: [ProxyRecord]? }
+            let providers: [String: Provider]
+        }
         let response: ProxyResponse = try await get("proxies")
-        let groups = response.proxies.values.filter { $0.all != nil }.sorted {
+        let groups = response.proxies.values.compactMap(\.group).sorted {
             if $0.is_primary != $1.is_primary { return $0.is_primary }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
-        return ProxyCatalog(groups: groups, types: response.proxies.mapValues(\.type))
+        var targets = response.proxies.mapValues { $0.target() }
+        // Provider-only endpoints appear by name in a group but have no /proxies entry.
+        if groups.contains(where: { $0.all.contains { targets[$0] == nil } }),
+           let response: ProviderResponse = try? await get("providers/proxies") {
+            for (provider, info) in response.providers.sorted(by: { $0.key < $1.key }) {
+                for proxy in info.proxies ?? [] where targets[proxy.name] == nil {
+                    targets[proxy.name] = proxy.target(provider: provider)
+                }
+            }
+        }
+        return ProxyCatalog(groups: groups, targets: targets)
+    }
+
+    func test_latency(_ name: String, provider: String?, in group: ProxyGroup) async throws -> Int {
+        struct Result: Decodable { let delay: Int }
+        var query = [URLQueryItem(name: "url", value: group.test_url), URLQueryItem(name: "timeout", value: "5000")]
+        if let expected = group.expected_status {
+            query.append(URLQueryItem(name: "expected", value: expected))
+        }
+        var url = if let provider {
+            request("providers/proxies", provider, name, "healthcheck", query: query)
+        } else {
+            request("proxies", name, "delay", query: query)
+        }
+        url.timeoutInterval = 10
+        return try JSONDecoder().decode(Result.self, from: try await send(url)).delay
     }
 
     @concurrent func rules() async throws -> [RouteRule] {
@@ -210,14 +289,14 @@ struct CoreAPI: Sendable {
     func connections() async throws -> ConnectionSnapshot { try await get("connections", timeout: 5) }
 
     func select(_ name: String, in group: String) async throws {
-        var url = request("proxies", segment: group)
+        var url = request("proxies", group)
         url.httpMethod = "PUT"
         try set_body(["name": name], on: &url)
         _ = try await send(url)
     }
 
     func close(_ id: String) async throws {
-        var url = request("connections", segment: id)
+        var url = request("connections", id)
         url.httpMethod = "DELETE"
         _ = try await send(url)
     }
@@ -254,17 +333,21 @@ struct CoreAPI: Sendable {
         return try JSONDecoder().decode(T.self, from: try await send(url))
     }
 
-    private func request(_ path: String, segment: String? = nil, query: [URLQueryItem] = []) -> URLRequest {
+    private func request(_ path: String, _ segments: String..., query: [URLQueryItem] = []) -> URLRequest {
         var address = URLComponents()
         address.scheme = "http"
         address.host = "127.0.0.1"
         address.port = Int(port)
         address.percentEncodedPath = "/" + path
-        if let segment {
-            let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~")
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~")
+        for segment in segments {
             address.percentEncodedPath += "/" + (segment.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
         }
-        if !query.isEmpty { address.queryItems = query }
+        if !query.isEmpty {
+            address.queryItems = query
+            // Go decodes a literal + in a query value as a space.
+            address.percentEncodedQuery = address.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         var url = URLRequest(url: address.url!)
         url.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         return url
