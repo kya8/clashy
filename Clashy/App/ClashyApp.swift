@@ -81,8 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func apply_dock_visibility() {
         let visible = NSApp.windows.contains { $0.isVisible && $0.canBecomeKey && !$0.isFloatingPanel }
         let hide = model.settings.show_menu_bar && model.settings.hide_dock_when_closed && !visible
-        let policy: NSApplication.ActivationPolicy = hide ? .accessory : .regular
-        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+        model.set_dock_visible(!hide)
     }
 
     @objc private func window_will_close(_ notification: Notification) {
@@ -120,6 +119,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+extension AppModel {
+    func set_dock_visible(_ visible: Bool) {
+        let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy, NSApp.setActivationPolicy(policy) else { return }
+        if visible {
+            // The Dock can recreate the tile with the bundle icon when we return to .regular.
+            DispatchQueue.main.async { [self] in
+                guard NSApp.activationPolicy() == .regular else { return }
+                apply_dock_icon()
+            }
+        }
+    }
+
+    func apply_dock_icon() {
+        let icon = settings.icon
+        NSApp.applicationIconImage = icon == .summit ? nil : icon.image
+    }
+}
+
 struct ClashyApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private static let github_url = URL(string: "https://github.com/kya8/clashy")!
@@ -140,8 +158,8 @@ struct ClashyApp: App {
             case .dark: NSAppearance(named: .darkAqua)
             }
         }
-        .onChange(of: delegate.model.settings.icon, initial: true) { _, icon in
-            NSApp.applicationIconImage = icon == .summit ? nil : icon.image
+        .onChange(of: delegate.model.settings.icon, initial: true) {
+            delegate.model.apply_dock_icon()
         }
         .commands {
             CommandGroup(replacing: .appInfo) {

@@ -48,7 +48,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             Task { @MainActor in
                 guard let self, self.item?.isVisible == false else { return }
                 self.model.change_preferences { $0.show_menu_bar = false }
-                NSApp.setActivationPolicy(.regular)
+                self.model.set_dock_visible(true)
             }
         }
     }
@@ -72,7 +72,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func show_main() {
-        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        model.set_dock_visible(true)
         if NSApp.isHidden { NSApp.unhide(nil) }
         NSApp.activate()
         if !raise_workspace() { open_window?(id: "main") }
@@ -101,7 +101,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func show_settings() {
-        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        model.set_dock_visible(true)
         open_settings?()
         NSApp.activate()
     }
