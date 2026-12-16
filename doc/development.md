@@ -46,7 +46,4 @@ The packaged app is in `build/proxy-helper-release/clashy.app`. Follow the
 to install the helper from that app.
 
 The helper accepts requests from the installing user’s Clashy app signed
-with the same certificate. It configures macOS proxies for a loopback
-listener and keeps the previous settings in a root-owned recovery file.
-The Clash core and Clashy run as the logged-in user. App updates signed with
-the same certificate can use the installed helper.
+with the same certificate. Clashy and the core run as the logged-in user.

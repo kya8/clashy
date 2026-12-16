@@ -97,13 +97,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         !model.settings.keeps_running_without_windows
     }
 
+    private func confirm_quit(_ warning: AppNotice) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = warning.title
+        alert.informativeText = warning.message
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+        NSApp.activate()
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminating else { return .terminateLater }
         terminating = true
         Task {
-            let ready = await model.shutdown()
+            let ready = await model.shutdown(confirm_quit: confirm_quit)
             terminating = false
-            if !ready { NSApp.activate() }
             sender.reply(toApplicationShouldTerminate: ready)
         }
         return .terminateLater

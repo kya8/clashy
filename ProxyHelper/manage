@@ -13,16 +13,21 @@ service="system/$label"
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-action=${1:-}
+# Arguments are supplied by Clashy before macOS elevates this process.
+[ "$#" -eq 4 ] || fail "Manage the helper from Clashy’s System Proxy settings."
+action=$1
+user_id=$2
+app=$3
+requirement=$4
 case "$action" in
-    install|remove) ;;
-    *) fail "Usage: sudo /bin/sh $0 install|remove" ;;
+    install|update|remove) ;;
+    *) fail "Invalid helper operation." ;;
 esac
-
-[ "$(/usr/bin/id -u)" -eq 0 ] || fail "Run the helper installer with sudo."
-case "${SUDO_UID:-}" in
-    ''|*[!0-9]*|0) fail "Run sudo from the account that will use Clashy." ;;
+[ "$(/usr/bin/id -u)" -eq 0 ] || fail "Administrator authorization is required."
+case "$user_id" in
+    ''|*[!0-9]*|0*) fail "Invalid Clashy user ID." ;;
 esac
+[ "$user_id" -lt 4294967295 ] || fail "Invalid Clashy user ID."
 
 check_directory() {
     [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -f '%u:%g:%Lp' "$1")" = "$2" ]
@@ -38,7 +43,8 @@ if [ ! -e "$tools" ] && [ ! -L "$tools" ]; then
 fi
 check_directory "$tools" 0:0:755 || fail "Unexpected permissions on $tools."
 check_directory /Library/LaunchDaemons 0:0:755 || fail "Unexpected permissions on /Library/LaunchDaemons."
-check_file "$executable" 0:0:755 && check_file "$plist" 0:0:644 || fail "Unexpected permissions on installed proxy helper files."
+check_file "$executable" 0:0:755 || fail "Unexpected permissions on the installed proxy helper."
+check_file "$plist" 0:0:644 || fail "Unexpected permissions on the installed proxy helper plist."
 
 lock="$tools/.$label.lock"
 mkdir "$lock" 2>/dev/null || fail "Another Clashy proxy helper installation is in progress."
@@ -46,7 +52,6 @@ stage="$lock"
 stopped=no
 replacing=no
 finished=no
-state_created=no
 cleanup() {
     result=$?
     trap - EXIT
@@ -59,9 +64,6 @@ cleanup() {
         if [ "$stopped" = yes ] && [ -f "$plist" ]; then
             launchctl bootstrap system "$plist" || printf 'Could not restart the previous helper.\n' >&2
         fi
-        if [ "$state_created" = yes ] && [ ! -e "$state/system-proxy.plist" ] && [ ! -e "$state/system-proxy.plist.kept" ]; then
-            rmdir "$state" || :
-        fi
     fi
     rm -f "$stage/helper" "$stage/service.plist" "$stage/old-helper" "$stage/old.plist"
     rmdir "$lock"
@@ -70,17 +72,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-if [ "$action" = install ]; then
-    app=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd -P)
-    install -o root -g wheel -m 755 "$app/Contents/Helpers/$label" "$stage/helper"
-    /usr/bin/codesign --verify --strict "$stage/helper"
-    "$stage/helper" --verify-app "$app"
-    if [ ! -e "$state" ] && [ ! -L "$state" ]; then
-        mkdir -m 700 "$state"
-        state_created=yes
-        chown root:wheel "$state"
-    fi
+if [ -e "$state" ] || [ -L "$state" ]; then
     check_directory "$state" 0:0:700 || fail "Unexpected permissions on the proxy recovery directory."
+fi
+if [ "$action" != remove ]; then
+    install -o root -g wheel -m 755 "$app/Contents/Helpers/$label" "$stage/helper"
+    # Only execute the staged, root-owned copy after checking its identity.
+    /usr/bin/codesign --verify --strict -R="$requirement" "$stage/helper"
+    "$stage/helper" --verify-app "$app"
     cat > "$stage/service.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -91,11 +90,11 @@ if [ "$action" = install ]; then
     <key>ProgramArguments</key>
     <array>
         <string>$executable</string>
-        <string>$SUDO_UID</string>
+        <string>$user_id</string>
     </array>
     <key>MachServices</key>
     <dict>
-        <key>$label</key>
+        <key>$label.settings</key>
         <true/>
     </dict>
 </dict>
@@ -104,41 +103,28 @@ PLIST
     chmod 644 "$stage/service.plist"
     chown root:wheel "$stage/service.plist"
     plutil -lint "$stage/service.plist" >/dev/null
-    if [ -f "$executable" ] && [ -f "$plist" ] && cmp -s "$stage/helper" "$executable" &&
-       cmp -s "$stage/service.plist" "$plist" && launchctl print "$service" >/dev/null 2>&1; then
-        finished=yes
-        printf '%s\n' "Clashy’s proxy helper is already installed."
-        exit 0
-    fi
-elif [ -e "$state" ] || [ -L "$state" ]; then
-    check_directory "$state" 0:0:700 || fail "Unexpected permissions on the proxy recovery directory."
 fi
 
-# Recover the last session before replacing a helper or removing its registration.
+# Never invoke the old helper. It may restore its journal on startup.
+if [ -f "$executable" ]; then cp -p "$executable" "$stage/old-helper"; fi
+if [ -f "$plist" ]; then cp -p "$plist" "$stage/old.plist"; fi
 if launchctl print "$service" >/dev/null 2>&1; then
     launchctl bootout "$service"
     stopped=yes
 fi
-if [ -f "$executable" ]; then
-    "$executable" --restore
-elif [ -e "$state/system-proxy.plist" ] || [ -e "$state/system-proxy.plist.kept" ]; then
-    # A signed replacement can recover a journal left by a missing helper.
-    [ "$action" = install ] || fail "Reinstall the proxy helper to recover its saved settings before removing it."
-    "$stage/helper" --restore
-fi
-if [ -f "$executable" ]; then cp -p "$executable" "$stage/old-helper"; fi
-if [ -f "$plist" ]; then cp -p "$plist" "$stage/old.plist"; fi
 replacing=yes
 
-if [ "$action" = install ]; then
+if [ "$action" = remove ]; then
+    rm -f "$executable" "$plist"
+else
     mv -f "$stage/helper" "$executable"
     mv -f "$stage/service.plist" "$plist"
     launchctl bootstrap system "$plist"
-    finished=yes
-    printf '%s\n' "Clashy’s proxy helper is installed. Return to Settings → System Proxy and check its status."
-else
-    rm -f "$executable" "$plist"
-    if [ -d "$state" ]; then rmdir "$state"; fi
-    finished=yes
-    printf '%s\n' "Clashy’s proxy helper was removed."
+fi
+finished=yes
+
+# Discard only known legacy recovery files, without touching network settings.
+if [ -d "$state" ]; then
+    rm -f "$state/system-proxy.plist" "$state/system-proxy.plist.kept"
+    rmdir "$state"
 fi

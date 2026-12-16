@@ -130,86 +130,70 @@ private struct SystemProxySettings: View {
 }
 
 private struct ProxyHelperSettings: View {
+    @Environment(AppModel.self) private var model
     @State private var status = "Checking helper status…"
+    @State private var installed = false
     @State private var checking = false
-    @State private var show_setup = false
+    @State private var managing: ProxyHelperAction?
+
+    private var can_manage: Bool { ProxyHelperInstaller.script_url != nil }
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
                 Text("Privileged Proxy Helper").font(.headline)
-                Text(status).font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                if checking || managing != nil { ProgressView().controlSize(.small) }
+                Button("Check Status") { Task { await refresh() } }
+                if can_manage {
+                    if installed {
+                        Button("Update…") { manage(.update) }
+                        Button("Remove…", role: .destructive) { manage(.remove) }
+                    } else {
+                        Button("Install…") { manage(.install) }
+                    }
+                }
             }
-            Spacer()
-            Button("Check Status") { Task { await refresh() } }
-                .disabled(checking)
-            if ProxyHelperClient.setup_script != nil {
-                Button("Helper Setup…") { show_setup = true }
-            }
+            .disabled(checking || managing != nil || model.is_busy)
+            Text(status).font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .task { await refresh() }
-        .sheet(isPresented: $show_setup) {
-            if let script = ProxyHelperClient.setup_script {
-                ProxyHelperSetup(script: script)
-            }
+    }
+
+    private func manage(_ action: ProxyHelperAction) {
+        guard managing == nil, !checking, !model.is_busy else { return }
+        managing = action
+        status = "Waiting for administrator approval…"
+        Task {
+            await model.manage_proxy_helper(action)
+            managing = nil
+            await refresh()
         }
     }
 
     private func refresh() async {
-        guard !checking else { return }
-        guard ProxyHelperClient.is_installed else {
-            status = ProxyHelperClient.setup_script == nil
-                ? "The helper installer is available in a certificate-signed build."
-                : "Set up once to change the system proxy without authentication prompts."
+        guard !checking, managing == nil else { return }
+        installed = ProxyHelperClient.is_installed
+        guard installed else {
+            status = can_manage
+                ? "Install once to change the system proxy without repeated authentication."
+                : "The helper installer is available in a certificate-signed build."
+            return
+        }
+        guard ProxyHelperClient.is_compatible else {
+            status = can_manage ? "Update the helper to use it with this version of Clashy."
+                                : "The installed helper needs an update from a signed build."
             return
         }
         checking = true
+        status = "Checking helper status…"
         defer { checking = false }
-        let client = ProxyHelperClient()
-        defer { client.disconnect() }
         do {
-            try await client.call { proxy, reply in proxy.check(reply) }
+            try await ProxyHelperClient.call()
             status = "Helper ready"
         } catch {
-            status = "Helper unavailable. Check that this build was signed with the installed helper’s certificate."
-        }
-    }
-}
-
-private struct ProxyHelperSetup: View {
-    @Environment(\.dismiss) private var dismiss
-    let script: URL
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text("Set Up the Proxy Helper").font(.title2.weight(.semibold))
-            Text("Run the install command in Terminal from your usual macOS account and authenticate as an administrator. Then return here and check the helper status.")
-                .fixedSize(horizontal: false, vertical: true)
-            command_row("Install", action: "install")
-            Text("Quit Clashy before replacing or removing its helper.")
-                .font(.subheadline).foregroundStyle(.secondary)
-            command_row("Remove", action: "remove")
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(22)
-        .frame(width: 515)
-    }
-
-    private func command_row(_ label: String, action: String) -> some View {
-        let quoted = "'" + script.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let command = "sudo /bin/sh \(quoted) \(action)"
-        return HStack(alignment: .top) {
-            Text(command)
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Copy \(label) Command") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command, forType: .string)
-            }
+            status = "Helper unavailable. Check the installing account and signing certificate."
         }
     }
 }

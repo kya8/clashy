@@ -92,7 +92,6 @@ struct AppFiles: Sendable {
 
     var core: URL { root.appending(path: "core", directoryHint: .isDirectory) }
     var config: URL { core.appending(path: "config.yaml") }
-    var proxy_recovery: URL { root.appending(path: "system-proxy.plist") }
     private var state: URL { root.appending(path: "state.json") }
 
     func prepare() throws {

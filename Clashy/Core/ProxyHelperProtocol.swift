@@ -1,45 +1,22 @@
 import CryptoKit
 import Foundation
-import Network
 import Security
-
-struct ProxyRequest: Codable {
-    static let max_encoded_size = 131_072
-
-    let http: Int
-    let socks: Int
-    let host: String
-    let bypasses: [String]
-
-    var ports: ProxyPorts { ProxyPorts(http: http, socks: socks) }
-
-    func validate() throws {
-        guard (0...65_535).contains(http), (0...65_535).contains(socks), http != 0 || socks != 0 else {
-            throw ClashyError("Provide at least one valid proxy port.")
-        }
-        guard IPv4Address(host)?.rawValue.first == 127 || IPv6Address(host) == IPv6Address.loopback else {
-            throw ClashyError("The system proxy server must use a loopback address.")
-        }
-        guard bypasses.count <= 256, bypasses.allSatisfy({ $0.utf8.count <= 253 }) else {
-            throw ClashyError("The bypass list supports up to 256 entries of 253 bytes each.")
-        }
-        try ProxyBypasses.validate(bypasses)
-    }
-}
 
 @objc protocol ProxyHelperService {
     func check(_ reply: @escaping @Sendable (String?) -> Void)
-    func enable(_ payload: Data, reply: @escaping @Sendable (String?) -> Void)
-    func leave_unchanged(_ reply: @escaping @Sendable (String?) -> Void)
-    func restore(_ reply: @escaping @Sendable (String?) -> Void)
+    // Return the error, if any, and whether the settings were committed.
+    func apply(_ payload: Data, reply: @escaping @Sendable (String?, Bool) -> Void)
 }
 
 enum ProxyHelperIdentity {
     static let app_identifier = "io.kya8.clashy"
-    static let service_name = "io.kya8.clashy.proxy-helper"
+    static let identifier = "io.kya8.clashy.proxy-helper"
+    // A distinct endpoint prevents status checks from starting a legacy helper
+    // that would restore its own saved settings on launch.
+    static let service_name = identifier + ".settings"
     static let install_root = URL(filePath: "/Library/PrivilegedHelperTools", directoryHint: .isDirectory)
-    static let executable = install_root.appending(path: service_name)
-    static let state_directory = install_root.appending(path: service_name + ".state", directoryHint: .isDirectory)
+    static let executable = install_root.appending(path: identifier)
+    static let plist = URL(filePath: "/Library/LaunchDaemons/\(identifier).plist")
 
     static func requirement(for identifier: String) throws -> String {
         var running: SecCode?

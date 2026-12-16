@@ -82,51 +82,29 @@ it to open Settings, start or stop the core, toggle the system proxy, or quit.
 
 ## System proxy
 
-Click **Proxy Off** in the toolbar to route apps that use the macOS system
-proxy through Clash. The button turns green and reads **Proxy On**. Click it
-again to restore your previous proxy settings.
+Click **Proxy Off** in the toolbar to use Clash as the system proxy.
+Click **Proxy On** to restore the previous settings. If they already
+pointed to Clash, Clashy turns the proxy off.
+
+- **Settings → General → Enable system proxy when the Clash core starts**
+  saves the current settings for this session and switches to Clash.
+  When off, starting the core leaves the proxy unchanged.
+- **Settings → System Proxy → Restore system proxy on quit** restores the
+  previous settings when you quit. When off, Clashy leaves the proxy
+  unchanged. The core still stops, so apps using it may lose connectivity.
 
 ### Bypass list
 
-In **Settings → System Proxy**, enter hosts, wildcard domains, individual IP
-addresses, or IPv4 CIDR ranges. Separate entries with commas or new lines.
-The defaults cover localhost, local IPv4 ranges, `*.local`, and `*.ts.net`.
-
-Click **Apply** to update the list. Changes take effect immediately if Clashy
-manages the system proxy. Restoring the proxy settings also restores the
-previous macOS exception list.
-
-### Quitting Clashy
-
-By default, Clashy restores your previous macOS proxy settings on quit.
-To leave the current settings in place, open **Settings → System Proxy**
-and turn off **Restore system proxy on quit**.
-
-The Clash core still stops when you quit. Apps using the proxy may lose
-connectivity until the core starts again. The next launch follows your
-startup settings. Stopping the core manually still restores the proxy.
-If Clashy exits unexpectedly, it attempts to recover the previous settings.
+In **Settings → System Proxy**, enter hosts, wildcard domains, IP addresses,
+or IPv4 CIDR ranges, separated by commas or new lines. Click **Apply** to
+update the list.
 
 ### Optional privileged proxy helper
 
-If your build includes the helper, you can install it once to change the
-system proxy without repeated authentication prompts.
-
-1. Move Clashy to Applications.
-2. Open **Settings → System Proxy**. Under **Privileged Proxy Helper**,
-   click **Helper Setup…** and copy the install command.
-3. Run the command in Terminal from the account that will use Clashy.
-   Authenticate with an administrator account.
-4. Click **Check Status** in Clashy and look for **Helper ready**.
-
-The helper runs on demand for the installing user. Clashy uses it to toggle
-the proxy, update bypasses, and restore settings.
-
-If you installed an earlier helper, upgrade it before turning off
-**Restore system proxy on quit**. To upgrade or remove the helper, copy
-the install or remove command from **Helper Setup…**, quit Clashy, then run
-the command in Terminal. Removing the helper restores its saved proxy
-settings first.
+To avoid repeated authentication prompts, move Clashy to Applications and
+open **Settings → System Proxy**. If your build includes the helper, click
+**Install…** and approve the macOS prompt. Use **Update…** or **Remove…**
+in the same place. These actions leave the system proxy unchanged.
 
 ## Clash core settings
 

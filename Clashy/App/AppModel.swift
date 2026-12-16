@@ -69,7 +69,7 @@ final class AppModel {
     var notices: AsyncStream<AppNotice> { notice_channel.stream }
 
     private let files: AppFiles
-    private let system_proxy: SystemProxy
+    private let system_proxy = SystemProxy()
     private var runtime: Runtime?
     private var monitor_jobs: [Task<Void, Never>] = []
     private var output_job: Task<Void, Never>?
@@ -92,8 +92,6 @@ final class AppModel {
 
     init(files: AppFiles = .standard) {
         self.files = files
-        system_proxy = SystemProxy(recovery_file: files.proxy_recovery)
-        system_proxy_on = system_proxy.has_pending_changes
         do {
             try files.prepare()
             saved = try files.read_state()
@@ -105,10 +103,7 @@ final class AppModel {
     }
 
     func launch() async {
-        if system_proxy_on {
-            await perform("Couldn’t restore the system proxy") { try await restore_system_proxy() }
-        }
-        if settings.start_core_on_launch && ready_to_start && !system_proxy_on {
+        if settings.start_core_on_launch && ready_to_start {
             await toggle_core()
         }
         schedule_auto_refresh()
@@ -135,21 +130,33 @@ final class AppModel {
         }
     }
 
-    func shutdown() async -> Bool {
+    func manage_proxy_helper(_ action: ProxyHelperAction) async {
+        await perform("Couldn’t \(action.rawValue) the proxy helper") {
+            try await ProxyHelperInstaller.shared.perform(action)
+        }
+    }
+
+    func shutdown(confirm_quit: (AppNotice) -> Bool) async -> Bool {
         shutting_down = true
         auto_refresh_job?.cancel()
-        while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
-        let restore = settings.restore_proxy_on_quit ?? true
-        do {
-            try await stop(restore_proxy: restore)
-            system_proxy.release_authorization()
-            return true
-        } catch {
-            shutting_down = false
-            schedule_auto_refresh()
-            present(restore ? "Couldn’t restore the system proxy" : "Couldn’t leave the system proxy on", error)
-            return false
+        if settings.restore_proxy_on_quit ?? true {
+            do {
+                try await system_proxy.restore_on_quit()
+            } catch {
+                let warning = AppNotice(
+                    title: "Quit without restoring the system proxy?",
+                    message: "Apps that use the proxy may lose connectivity when the Clash core stops.\n\n\(error.localizedDescription)"
+                )
+                if !confirm_quit(warning) {
+                    shutting_down = false
+                    schedule_auto_refresh()
+                    return false
+                }
+            }
         }
+        await stop_core()
+        system_proxy.release_authorization()
+        return true
     }
 
     func choose_binary() {
@@ -303,7 +310,7 @@ final class AppModel {
                 }
                 try Task.checkCancellation()
 
-                // Once installation starts, let it finish or roll back before quitting.
+                // Keep the transaction independent of the refresh schedule.
                 self.auto_refresh_job = nil
                 self.is_busy = true
                 defer { self.is_busy = false }
@@ -565,7 +572,6 @@ final class AppModel {
         live_error = nil
         var pending: Runtime?
         do {
-            if system_proxy_on { try await restore_system_proxy() }
             let reserved_port = try LoopbackPort()
             let port = reserved_port.number
             let secret = UUID().uuidString + UUID().uuidString
@@ -599,7 +605,7 @@ final class AppModel {
             phase = .running
             update_live_monitoring()
             await refresh_groups()
-            if settings.enable_proxy_on_start, runtime?.process === process {
+            if !shutting_down, settings.enable_proxy_on_start, runtime?.process === process {
                 do { try await enable_system_proxy(current) } catch { present("Couldn’t enable the system proxy", error) }
             }
         } catch {
@@ -611,15 +617,12 @@ final class AppModel {
         }
     }
 
-    private func stop(restore_proxy: Bool = true) async throws {
-        if system_proxy_on {
-            if restore_proxy {
-                try await restore_system_proxy()
-            } else {
-                defer { system_proxy_on = system_proxy.has_pending_changes }
-                try await system_proxy.leave_unchanged()
-            }
-        }
+    private func stop() async throws {
+        if system_proxy_on { try await restore_system_proxy() }
+        await stop_core()
+    }
+
+    private func stop_core() async {
         guard let runtime else { return }
         phase = .stopping
         detach()
@@ -657,6 +660,7 @@ final class AppModel {
     }
 
     private func enable_system_proxy(_ status: CoreStatus, bypasses: [String]? = nil) async throws {
+        guard !shutting_down else { throw CancellationError() }
         guard let process = runtime?.process, process.is_running else {
             throw ClashyError("Start the Clash core before enabling the system proxy.")
         }
@@ -677,7 +681,7 @@ final class AppModel {
                 throw ClashyError("The Clash core stopped while enabling the system proxy.")
             }
         } catch {
-            try? await system_proxy.restore()
+            if !shutting_down { try? await system_proxy.restore() }
             throw error
         }
     }
@@ -697,6 +701,7 @@ final class AppModel {
     }
 
     private func restore_system_proxy() async throws {
+        guard !shutting_down else { throw CancellationError() }
         defer { system_proxy_on = system_proxy.has_pending_changes }
         try await system_proxy.restore()
     }
@@ -726,6 +731,7 @@ final class AppModel {
                 phase = .stopping
                 while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
                 defer { phase = .failed }
+                guard !shutting_down else { return }
                 do {
                     try await restore_system_proxy()
                     present("The Clash core stopped", ClashyError("Check the Logs view for details."))
