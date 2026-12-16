@@ -75,6 +75,7 @@ struct WorkspaceView: View {
             }
             .background(Color.workspace_background)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Picker("Routing mode", selection: routing_mode) {
