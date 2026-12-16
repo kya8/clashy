@@ -11,6 +11,8 @@ PRODUCT_MODULE_NAME = clashy
 PRODUCT_BUNDLE_IDENTIFIER = io.kya8.clashy
 CURRENT_PROJECT_VERSION = 1
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+// The Dock tile plug-in is already signed when copied into the app.
+COPY_PHASE_STRIP = NO
 CODE_SIGN_STYLE = Automatic
 CODE_SIGN_IDENTITY = -
 ENABLE_APP_SANDBOX = NO

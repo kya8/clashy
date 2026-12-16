@@ -44,6 +44,8 @@ xcrun swiftc -parse-as-library -swift-version 6 -O -target "$arch-apple-macos27.
     Clashy/Core/ProxyHelperProtocol.swift ProxyHelper/ProxyHelperMain.swift -o "$helper"
 /usr/bin/install -m 644 ProxyHelper/manage "$app/Contents/Resources/ProxyHelper/manage"
 chmod -R a+rX "$app"
+/usr/bin/codesign --force --sign "$identity" "$@" --options runtime --timestamp=none \
+    "$app/Contents/PlugIns/ClashyDockTile.docktileplugin"
 /usr/bin/codesign --force --sign "$identity" "$@" --identifier io.kya8.clashy.proxy-helper \
     --options runtime --timestamp=none "$helper"
 /usr/bin/codesign --force --sign "$identity" "$@" --options runtime --timestamp=none \

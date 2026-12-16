@@ -22,6 +22,8 @@
     <string>$(CONFIGURATION)</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
+    <key>NSDockTilePlugIn</key>
+    <string>ClashyDockTile.docktileplugin</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

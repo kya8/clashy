@@ -60,6 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { model.refresh_login_status() }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // Restore the tile before SwiftUI opens the window from the Dock or Spotlight.
+        model.set_dock_visible(true, refresh_icon: true)
+        return true
+    }
+
     @objc private func update_workspace_visibility(_ notification: Notification) {
         // The menu bar and Settings don't display traffic or connections.
         model.workspace_visible = NSApp.windows.contains {
@@ -120,9 +126,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppModel {
-    func set_dock_visible(_ visible: Bool) {
+    func set_dock_visible(_ visible: Bool, refresh_icon: Bool = false) {
         let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
-        guard NSApp.activationPolicy() != policy, NSApp.setActivationPolicy(policy) else { return }
+        if NSApp.activationPolicy() != policy {
+            guard NSApp.setActivationPolicy(policy) else { return }
+        } else if !refresh_icon {
+            return
+        }
         if visible {
             // The Dock can recreate the tile with the bundle icon when we return to .regular.
             DispatchQueue.main.async { [self] in

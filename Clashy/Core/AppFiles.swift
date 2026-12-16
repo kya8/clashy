@@ -6,12 +6,6 @@ enum Appearance: String, CaseIterable, Codable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
-enum AppIcon: String, CaseIterable, Codable, Identifiable {
-    case summit, scout, split
-    var id: Self { self }
-    var title: String { rawValue.capitalized }
-}
-
 enum OverwriteMode: String, Codable {
     case yaml, javascript
 }
@@ -82,12 +76,14 @@ struct SavedState: Codable {
 
 struct AppFiles: Sendable {
     let root: URL
+    private static let user_directory = URL.applicationSupportDirectory
+        .appending(path: "clashy", directoryHint: .isDirectory)
 
     static var standard: AppFiles {
         if let path = ProcessInfo.processInfo.environment["CLASHY_DATA_DIRECTORY"], path.hasPrefix("/") {
             return Self(root: URL(filePath: path, directoryHint: .isDirectory))
         }
-        return Self(root: URL.applicationSupportDirectory.appending(path: "clashy", directoryHint: .isDirectory))
+        return Self(root: user_directory)
     }
 
     var core: URL { root.appending(path: "core", directoryHint: .isDirectory) }
@@ -106,6 +102,11 @@ struct AppFiles: Sendable {
 
     func save_state(_ value: SavedState) throws {
         try JSONEncoder().encode(value).write(to: state, options: .atomic)
+    }
+
+    func sync_dock_icon(_ icon: AppIcon) {
+        guard root == Self.user_directory else { return }
+        UserDefaults.standard.clashy_dock_icon = icon.rawValue
     }
 
     func cache(_ subscription: Subscription) -> URL {

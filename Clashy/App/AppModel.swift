@@ -98,6 +98,7 @@ final class AppModel {
         do {
             try files.prepare()
             saved = try files.read_state()
+            files.sync_dock_icon(saved.settings.icon)
             storage_available = true
         } catch {
             present("Couldn’t open Clashy’s data", error)
@@ -479,6 +480,9 @@ final class AppModel {
 
     private func commit(_ proposed: SavedState) throws {
         try files.save_state(proposed)
+        if proposed.settings.icon != saved.settings.icon {
+            files.sync_dock_icon(proposed.settings.icon)
+        }
         let subscriptions_changed = saved.subscriptions != proposed.subscriptions
         saved = proposed
         if has_live_core { active_name = saved.active?.name }

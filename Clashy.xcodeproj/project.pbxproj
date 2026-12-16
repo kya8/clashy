@@ -16,15 +16,15 @@
             productRefGroup = A00000000000000000000006;
             projectDirPath = "";
             projectRoot = "";
-            targets = (A00000000000000000000002);
+            targets = (A00000000000000000000002, B00000000000000000000002);
         };
         A00000000000000000000002 = {
             isa = PBXNativeTarget;
             buildConfigurationList = A00000000000000000000012;
-            buildPhases = (A0000000000000000000000B, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009);
+            buildPhases = (A0000000000000000000000B, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009, A0000000000000000000000C);
             buildRules = ();
-            dependencies = ();
-            fileSystemSynchronizedGroups = (A00000000000000000000004);
+            dependencies = (A0000000000000000000000D);
+            fileSystemSynchronizedGroups = (A00000000000000000000004, A00000000000000000000010);
             name = Clashy;
             productName = Clashy;
             productReference = A00000000000000000000003;
@@ -32,8 +32,8 @@
         };
         A00000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = clashy.app; sourceTree = BUILT_PRODUCTS_DIR;};
         A00000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = Clashy; sourceTree = "<group>";};
-        A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000004, A0000000000000000000000A, A00000000000000000000006); sourceTree = "<group>";};
-        A00000000000000000000006 = {isa = PBXGroup; children = (A00000000000000000000003); name = Products; sourceTree = "<group>";};
+        A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000004, B00000000000000000000004, A00000000000000000000010, A0000000000000000000000A, B0000000000000000000000A, A00000000000000000000006); sourceTree = "<group>";};
+        A00000000000000000000006 = {isa = PBXGroup; children = (A00000000000000000000003, B00000000000000000000003); name = Products; sourceTree = "<group>";};
         A00000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
         A00000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
         A00000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
@@ -50,6 +50,19 @@
             shellPath = /bin/sh;
             shellScript = "\"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n";
         };
+        A0000000000000000000000C = {
+            isa = PBXCopyFilesBuildPhase;
+            buildActionMask = 2147483647;
+            dstPath = "";
+            dstSubfolderSpec = 13;
+            files = (A0000000000000000000000F);
+            name = "Embed Dock Tile Plug-in";
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A0000000000000000000000D = {isa = PBXTargetDependency; target = B00000000000000000000002; targetProxy = A0000000000000000000000E;};
+        A0000000000000000000000E = {isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = B00000000000000000000002; remoteInfo = ClashyDockTile;};
+        A0000000000000000000000F = {isa = PBXBuildFile; fileRef = B00000000000000000000003; settings = {ATTRIBUTES = (CodeSignOnCopy);};};
+        A00000000000000000000010 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>";};
         A00000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000021, A00000000000000000000022); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
         A00000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000023, A00000000000000000000024); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
         A00000000000000000000021 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; CLANG_ANALYZER_NONNULL = YES;}; name = Debug;};
@@ -61,6 +74,34 @@
         };
         A00000000000000000000024 = {
             isa = XCBuildConfiguration; baseConfigurationReference = A0000000000000000000000A;
+            buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";};
+            name = Release;
+        };
+        B00000000000000000000002 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = B00000000000000000000012;
+            buildPhases = (B00000000000000000000007, B00000000000000000000008);
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (B00000000000000000000004, A00000000000000000000010);
+            name = ClashyDockTile;
+            productName = ClashyDockTile;
+            productReference = B00000000000000000000003;
+            productType = "com.apple.product-type.bundle";
+        };
+        B00000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ClashyDockTile.docktileplugin; sourceTree = BUILT_PRODUCTS_DIR;};
+        B00000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = DockTile; sourceTree = "<group>";};
+        B00000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+        B00000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+        B0000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Support/ClashyDockTile.xcconfig; sourceTree = "<group>";};
+        B00000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000023, B00000000000000000000024); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+        B00000000000000000000023 = {
+            isa = XCBuildConfiguration; baseConfigurationReference = B0000000000000000000000A;
+            buildSettings = {SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf;};
+            name = Debug;
+        };
+        B00000000000000000000024 = {
+            isa = XCBuildConfiguration; baseConfigurationReference = B0000000000000000000000A;
             buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";};
             name = Release;
         };
