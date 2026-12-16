@@ -5,14 +5,23 @@ struct WorkspaceView: View {
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var core_edits: CoreDraft?
 
+    let show_about_panel: () -> Void
+
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    BrandMark(icon: model.settings.icon, size: 31)
-                    Text("Clashy").font(.system(size: 21, weight: .semibold))
-                    Spacer()
+                Button(action: show_about_panel) {
+                    HStack(spacing: 10) {
+                        BrandMark(icon: model.settings.icon, size: 31)
+                        Text("Clashy").font(.system(size: 21, weight: .semibold))
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .accessibilityLabel("About Clashy")
+                .help("About Clashy")
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 15)
                 .padding(.top, 12)
                 .padding(.bottom, 16)

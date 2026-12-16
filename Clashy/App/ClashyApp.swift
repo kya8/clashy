@@ -122,22 +122,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct ClashyApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    private static let github_url = URL(string: "https://github.com/kya8/clashy")!
 
     var body: some Scene {
         Window("Clashy", id: "main") {
             ClashyWindowContent(delegate: delegate) {
-                WorkspaceView()
+                WorkspaceView(show_about_panel: show_about_panel)
                     .frame(minWidth: 780, minHeight: 535)
             }
         }
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(.presented)
+        .onChange(of: delegate.model.settings.appearance, initial: true) { _, appearance in
+            NSApp.appearance = switch appearance {
+            case .system: nil
+            case .light: NSAppearance(named: .aqua)
+            case .dark: NSAppearance(named: .darkAqua)
+            }
+        }
         .onChange(of: delegate.model.settings.icon, initial: true) { _, icon in
             NSApp.applicationIconImage = icon == .summit ? nil : icon.image
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About Clashy", action: show_about_panel)
+            }
+            CommandGroup(replacing: .help) {
+                Button("Clashy Help", action: show_help)
+                    .keyboardShortcut("?")
             }
             CoreCommands(model: delegate.model)
         }
@@ -160,7 +172,7 @@ struct ClashyApp: App {
             .foregroundColor: NSColor.secondaryLabelColor
         ])
         credits.append(NSAttributedString(string: "Clashy on GitHub", attributes: [
-            .link: "https://github.com/kya8/clashy"
+            .link: Self.github_url
         ]))
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
@@ -176,6 +188,18 @@ struct ClashyApp: App {
             .credits: credits
         ])
     }
+
+    private func show_help() {
+        let alert = NSAlert()
+        alert.icon = delegate.model.settings.icon.image
+        alert.messageText = "Clashy Help"
+        alert.informativeText = "Clashy’s documentation is available on GitHub."
+        alert.addButton(withTitle: "Open GitHub")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(Self.github_url)
+        }
+    }
 }
 
 private struct ClashyWindowContent<Content: View>: View {
@@ -190,7 +214,6 @@ private struct ClashyWindowContent<Content: View>: View {
         content
             .environment(delegate.model)
             .tint(.blue)
-            .preferredColorScheme(settings.appearance.color_scheme)
             .onAppear {
                 delegate.menu_bar.open_window = open_window
                 delegate.menu_bar.open_settings = open_settings
@@ -198,16 +221,6 @@ private struct ClashyWindowContent<Content: View>: View {
             .onChange(of: settings.show_menu_bar && settings.hide_dock_when_closed) {
                 delegate.update_dock_visibility()
             }
-    }
-}
-
-private extension Appearance {
-    var color_scheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
-        }
     }
 }
 
