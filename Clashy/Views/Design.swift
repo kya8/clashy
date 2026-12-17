@@ -38,25 +38,14 @@ struct BrandMark: View {
     }
 }
 
-struct PageHeading<Actions: View>: View {
-    let title: String
-    var subtitle: String? = nil
-    @ViewBuilder var actions: Actions
+struct PageControls<Content: View>: View {
+    @ViewBuilder var content: Content
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.system(size: 31, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                if let subtitle {
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 12)
-            actions
-        }
-        .padding(.horizontal, 28)
-        .padding(.top, 24)
-        .padding(.bottom, 19)
+        HStack(spacing: 12) { content }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 14)
     }
 }
 

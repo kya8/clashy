@@ -9,7 +9,7 @@ struct RulesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeading(title: "Rules") {
+            PageControls {
                 FilterField(title: "Filter rules", text: Binding(
                     get: { request.filter },
                     set: { request = RuleQuery(filter: $0) }

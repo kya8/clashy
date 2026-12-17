@@ -11,7 +11,9 @@ struct ConnectionsView: View {
         let count = model.connections.count
         let subtitle = filter.isEmpty ? "\(count) active" : "\(connections.count) of \(count) active"
         VStack(spacing: 0) {
-            PageHeading(title: "Connections", subtitle: subtitle) {
+            PageControls {
+                Text(subtitle).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     FilterField(title: "Filter connections", text: $filter, width: 160)
                     ViewThatFits(in: .horizontal) {
@@ -116,14 +118,7 @@ struct LogsView: View {
     var body: some View {
         let entries = visible_logs
         VStack(spacing: 0) {
-            PageHeading(title: "Logs") {
-                FilterField(title: "Filter messages", text: $filter)
-                Button("Clear", systemImage: "trash") { model.clear_logs() }
-                    .labelStyle(.iconOnly)
-                    .disabled(model.logs.isEmpty)
-                    .help("Clear logs")
-            }
-            HStack(spacing: 12) {
+            PageControls {
                 Picker("Level", selection: $level) {
                     Text("All").tag("all")
                     ForEach(["debug", "info", "warning", "error", "core"], id: \.self) { current in
@@ -131,11 +126,14 @@ struct LogsView: View {
                     }
                 }
                 .fixedSize()
-                Spacer()
                 Toggle("Follow", isOn: $follow).toggleStyle(.switch).controlSize(.small)
+                Spacer(minLength: 0)
+                FilterField(title: "Filter messages", text: $filter)
+                Button("Clear", systemImage: "trash") { model.clear_logs() }
+                    .labelStyle(.iconOnly)
+                    .disabled(model.logs.isEmpty)
+                    .help("Clear logs")
             }
-            .padding(.horizontal, 28)
-            .padding(.bottom, 10)
 
             if entries.isEmpty {
                 EmptyPage(title: model.logs.isEmpty ? "No log messages" : "No matching messages", icon: "terminal",

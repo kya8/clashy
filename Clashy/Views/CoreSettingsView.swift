@@ -63,7 +63,7 @@ struct CoreSettingsView: View {
         let valid_ranges = draft.wrappedValue.allowed_lan_ranges.allSatisfy(\.is_valid)
         let changed = proposed != model.settings.overrides
         VStack(spacing: 0) {
-            PageHeading(title: "Clash") {
+            PageControls {
                 if applying { ProgressView().controlSize(.small) }
                 Button("Revert Edits") { edits = nil }
                     .disabled(!changed)

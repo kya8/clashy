@@ -4,6 +4,12 @@ struct WorkspaceView: View {
     @Environment(AppModel.self) private var model
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var core_edits: CoreDraft?
+    @State private var content_section: WorkspaceSection?
+    @State private var toolbar_layout = ToolbarLayout.full
+
+    private enum ToolbarLayout {
+        case full, proxy, icon
+    }
 
     let show_about_panel: () -> Void
 
@@ -33,6 +39,13 @@ struct WorkspaceView: View {
                 )) {
                     ForEach(WorkspaceSection.allCases) { section in
                         Label(section.title, systemImage: section.symbol)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            // Select on press while keeping the list's keyboard navigation.
+                            .simultaneousGesture(LongPressGesture(minimumDuration: 0).onEnded { _ in
+                                model.selection = section
+                            })
+                            .allowsWindowActivationEvents()
                             .tag(section)
                     }
                 }
@@ -63,9 +76,11 @@ struct WorkspaceView: View {
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 193, max: 225)
         } detail: {
+            let section = model.selection
+            let page = content_section ?? section
             // A Group would recreate the toolbar items for each selected page.
             Color.workspace_background.ignoresSafeArea(edges: .top).overlay {
-                switch model.selection {
+                switch page {
                 case .overview: OverviewView()
                 case .proxies: ProxiesView()
                 case .subscriptions: SubscriptionsView()
@@ -75,19 +90,49 @@ struct WorkspaceView: View {
                 case .logs: LogsView()
                 }
             }
+            .allowsHitTesting(page == section)
+            .task(id: section) {
+                // Let the selection and title update before building the next page.
+                if page != section { await Task.yield() }
+                guard !Task.isCancelled, model.selection == section else { return }
+                content_section = section
+            }
+            .navigationTitle(section.title)
+            .toolbar(removing: .title)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Picker("Routing mode", selection: routing_mode) {
-                        ForEach(RoutingMode.allCases) { Text($0.title).tag(Optional($0)) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .disabled(!model.has_live_core || model.is_busy)
-                    .help("Clash routing mode")
+            .onGeometryChange(for: ToolbarLayout.self) { geometry in
+                // Reserve space for the longest title so controls stay put across pages.
+                switch geometry.size.width {
+                case 460...: .full
+                case 280...: .proxy
+                default: .icon
                 }
-                ToolbarSpacer(.fixed, placement: .primaryAction)
+            } action: { toolbar_layout = $0 }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Text(section.title)
+                        .font(.system(size: 18, weight: .semibold))
+                        .fixedSize()
+                        .padding(.leading, 24)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .sharedBackgroundVisibility(.hidden)
+                .visibilityPriority(.high)
+                ToolbarSpacer(.flexible, placement: .primaryAction)
+                if toolbar_layout == .full {
+                    ToolbarItem(placement: .primaryAction) {
+                        Picker("Routing mode", selection: routing_mode) {
+                            ForEach(RoutingMode.allCases) { Text($0.title).tag(Optional($0)) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        .disabled(!model.has_live_core || model.is_busy)
+                        .help("Clash routing mode")
+                    }
+                    .visibilityPriority(.low)
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
                 ToolbarItem(placement: .primaryAction) {
                     proxy_button.padding(.trailing, 4)
                 }
@@ -123,15 +168,16 @@ struct WorkspaceView: View {
 
     private var proxy_button: some View {
         let enabled = model.system_proxy_on
+        let compact = toolbar_layout == .icon
         return Button {
             Task { await model.toggle_system_proxy() }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: enabled ? "checkmark.circle.fill" : "circle")
-                Text(enabled ? "Proxy On" : "Proxy Off")
+                if !compact { Text(enabled ? "Proxy On" : "Proxy Off") }
             }
             .font(.system(size: 13, weight: .medium))
-            .frame(width: 106, height: 36)
+            .frame(width: compact ? 36 : 106, height: 36)
             .foregroundStyle(enabled ? Color.black : .primary)
             .background(enabled ? Color.green : .secondary.opacity(0.12), in: Capsule())
             .contentShape(Capsule())
@@ -200,12 +246,9 @@ struct OverviewView: View {
                 }
             }
             .padding(.horizontal, 28)
+            .padding(.top, 16)
             .padding(.bottom, 28)
             .frame(maxWidth: 1150, alignment: .leading)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            PageHeading(title: "Overview") {}
-                .background(Color.workspace_background)
         }
     }
 

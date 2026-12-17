@@ -24,7 +24,7 @@ struct ProxiesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeading(title: "Proxies") {
+            PageControls {
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     Task { await model.refresh_groups() }
                 }

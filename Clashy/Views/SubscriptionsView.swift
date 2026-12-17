@@ -8,7 +8,7 @@ struct SubscriptionsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeading(title: "Subscriptions") {
+            PageControls {
                 Button {
                     editor = .init()
                 } label: {
