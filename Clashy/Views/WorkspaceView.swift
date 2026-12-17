@@ -18,6 +18,7 @@ struct WorkspaceView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focusable(false)
                 .pointerStyle(.link)
                 .accessibilityLabel("About Clashy")
                 .help("About Clashy")
