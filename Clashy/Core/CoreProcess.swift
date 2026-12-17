@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 enum Helper {
     static func compile(input: String, output: String) -> Int32 {
@@ -52,23 +53,24 @@ enum Helper {
 final class CoreProcess {
     private let process = Process()
     private let lifeline = Pipe()
-    let output: AsyncStream<Data>
     var is_running: Bool { process.isRunning }
 
-    init(binary: String, files: AppFiles) throws {
+    init(binary: String, files: AppFiles, log: CoreLog,
+         on_exit: @escaping @MainActor (CoreProcess) async -> Void) throws {
         guard FileManager.default.isExecutableFile(atPath: binary) else {
             throw ClashyError("Select Clash in the sidebar and choose a valid core executable.")
         }
+        // Drain output on the pipe's queue. Only EOF needs to notify the app model.
         let log_pipe = Pipe()
-        let (stream, continuation) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(256))
-        output = stream
-        log_pipe.fileHandleForReading.readabilityHandler = { handle in
+        let reader = Mutex(LogReader())
+        log_pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let bytes = handle.availableData
-            if bytes.isEmpty {
-                handle.readabilityHandler = nil
-                continuation.finish()
-            } else {
-                continuation.yield(bytes)
+            let batch = reader.withLock { $0.read(bytes) }
+            log.append(batch)
+            guard bytes.isEmpty else { return }
+            handle.readabilityHandler = nil
+            Task { @MainActor [weak self] in
+                if let self { await on_exit(self) }
             }
         }
         process.executableURL = Bundle.main.executableURL
@@ -80,7 +82,6 @@ final class CoreProcess {
             try process.run()
         } catch {
             log_pipe.fileHandleForReading.readabilityHandler = nil
-            continuation.finish()
             throw error
         }
     }

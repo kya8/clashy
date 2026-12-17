@@ -123,7 +123,8 @@ struct LogsView: View {
     }
 
     private var content: some View {
-        let entries = visible_logs
+        let logs = model.log.entries
+        let entries = visible_logs(logs)
         return VStack(spacing: 0) {
             PageControls {
                 Picker("Level", selection: $level) {
@@ -136,15 +137,15 @@ struct LogsView: View {
                 Toggle("Follow", isOn: $follow).toggleStyle(.switch).controlSize(.small)
                 Spacer(minLength: 0)
                 FilterField(title: "Filter messages", text: $filter)
-                Button("Clear", systemImage: "trash") { model.clear_logs() }
+                Button("Clear", systemImage: "trash") { model.log.clear() }
                     .labelStyle(.iconOnly)
-                    .disabled(model.logs.isEmpty)
+                    .disabled(logs.isEmpty)
                     .help("Clear logs")
             }
 
             if entries.isEmpty {
-                EmptyPage(title: model.logs.isEmpty ? "No log messages" : "No matching messages", icon: "terminal",
-                          message: model.logs.isEmpty ? "Messages from the Clash core will appear here." : "Try a different search or log level.")
+                EmptyPage(title: logs.isEmpty ? "No log messages" : "No matching messages", icon: "terminal",
+                          message: logs.isEmpty ? "Messages from the Clash core will appear here." : "Try a different search or log level.")
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -171,9 +172,9 @@ struct LogsView: View {
         }
     }
 
-    private var visible_logs: [LogEntry] {
-        guard level != "all" || !filter.isEmpty else { return model.logs }
-        return model.logs.filter {
+    private func visible_logs(_ logs: [LogEntry]) -> [LogEntry] {
+        guard level != "all" || !filter.isEmpty else { return logs }
+        return logs.filter {
             (level == "all" || $0.level == level) &&
             (filter.isEmpty || $0.message.localizedCaseInsensitiveContains(filter))
         }

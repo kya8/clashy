@@ -56,7 +56,7 @@ final class AppModel {
     private(set) var downloaded: Int64 = 0
     private(set) var uploaded: Int64 = 0
     private(set) var traffic = TrafficSample(up: 0, down: 0)
-    private(set) var logs: [LogEntry] = []
+    let log = CoreLog()
     private(set) var live_error: String?
     private(set) var login_status = SMAppService.Status.notRegistered
     private(set) var active_name: String?
@@ -75,7 +75,6 @@ final class AppModel {
     private let system_proxy = SystemProxy()
     private var runtime: Runtime?
     private var monitor_jobs: [Task<Void, Never>] = []
-    private var output_job: Task<Void, Never>?
     private var auto_refresh_job: Task<Void, Never>?
     private var shutting_down = false
 
@@ -476,8 +475,6 @@ final class AppModel {
         rules_revision += 1
     }
 
-    func clear_logs() { logs.removeAll() }
-
     private func commit(_ proposed: SavedState) throws {
         try files.save_state(proposed)
         if proposed.settings.icon != saved.settings.icon {
@@ -625,11 +622,12 @@ final class AppModel {
             try Data(yaml.utf8).write(to: files.config, options: .atomic)
             try reserved_port.release()
             let startup_time = Date.now
-            let process = try CoreProcess(binary: binary, files: files)
+            let process = try CoreProcess(binary: binary, files: files, log: log) { [weak self] process in
+                await self?.core_exited(process)
+            }
             let api = CoreAPI(port: port, secret: secret)
             let new_runtime = Runtime(process: process, api: api, yaml: yaml)
             pending = new_runtime
-            watch_output(new_runtime)
             let deadline = ContinuousClock.now + .seconds(45)
             var handshake: CoreVersion?
             while process.is_running, ContinuousClock.now < deadline {
@@ -638,7 +636,7 @@ final class AppModel {
                 try await Task.sleep(for: .milliseconds(250))
             }
             guard let handshake, process.is_running else {
-                let last = logs.last(where: { $0.time >= startup_time })?.message
+                let last = log.entries.last(where: { $0.time >= startup_time })?.message
                 throw ClashyError(last ?? "The Clash core did not open its local controller. Check the Logs view for details.")
             }
             let current = try await api.status()
@@ -753,51 +751,24 @@ final class AppModel {
         try await system_proxy.restore()
     }
 
-    private func watch_output(_ source: Runtime) {
-        output_job?.cancel()
-        output_job = Task { [weak self] in
-            var partial = Data()
-            for await chunk in source.process.output {
-                guard let self, !Task.isCancelled else { return }
-                partial.append(chunk)
-                var entries: [LogEntry] = []
-                while let end = partial.firstIndex(of: 10) {
-                    let line = String(decoding: partial[..<end], as: UTF8.self)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !line.isEmpty { entries.append(LogEntry(output: line)) }
-                    partial.removeSubrange(...end)
-                }
-                if partial.count > 65_536 { partial.removeAll() }
-                append_logs(entries)
-            }
-            guard let self, !Task.isCancelled else { return }
-            if !partial.isEmpty { append_logs([LogEntry(output: String(decoding: partial, as: UTF8.self))]) }
-            if runtime?.process === source.process {
-                detach()
-                try? FileManager.default.removeItem(at: files.config)
-                phase = .stopping
-                while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
-                defer { phase = .failed }
-                guard !shutting_down else { return }
-                do {
-                    try await restore_system_proxy()
-                    present("The Clash core stopped", ClashyError("Check the Logs view for details."))
-                } catch {
-                    present("The Clash core stopped and the system proxy is still enabled", error)
-                }
-            }
+    private func core_exited(_ process: CoreProcess) async {
+        guard runtime?.process === process else { return }
+        detach()
+        try? FileManager.default.removeItem(at: files.config)
+        phase = .stopping
+        while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
+        defer { phase = .failed }
+        guard !shutting_down else { return }
+        do {
+            try await restore_system_proxy()
+            present("The Clash core stopped", ClashyError("Check the Logs view for details."))
+        } catch {
+            present("The Clash core stopped and the system proxy is still enabled", error)
         }
-    }
-
-    private func append_logs(_ entries: [LogEntry]) {
-        guard !entries.isEmpty else { return }
-        logs.append(contentsOf: entries)
-        if logs.count > 1_000 { logs.removeFirst(logs.count - 1_000) }
     }
 
     private func update_live_monitoring() {
         guard workspace_visible, let source = runtime else {
-            // Keep draining process output for logs and unexpected exits.
             for job in monitor_jobs { job.cancel() }
             monitor_jobs.removeAll()
             connections = []
