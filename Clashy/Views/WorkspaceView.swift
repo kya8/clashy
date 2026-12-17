@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WorkspaceView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var color_scheme
     @FocusState private var sidebar_focused: Bool
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var core_edits: CoreDraft?
@@ -65,14 +66,15 @@ struct WorkspaceView: View {
                             Text(model.phase.rawValue).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 2)
+                        theme_button
                         SettingsLink {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 15))
                         }
-                        .buttonStyle(.borderless)
                         .help("Settings")
                         .accessibilityLabel("Settings")
                     }
+                    .buttonStyle(.borderless)
                     .accessibilityElement(children: .contain)
                 }
                 .padding([.horizontal, .bottom], 15)
@@ -141,6 +143,18 @@ struct WorkspaceView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
         }
+    }
+
+    private var theme_button: some View {
+        let is_dark = color_scheme == .dark
+        let title = is_dark ? "Switch to Light Mode" : "Switch to Dark Mode"
+        return Button(title, systemImage: is_dark ? "moon" : "sun.max") {
+            model.change_preferences { $0.appearance = is_dark ? .light : .dark }
+        }
+        .labelStyle(.iconOnly)
+        .font(.system(size: 15))
+        .help(title)
+        .disabled(!model.storage_available)
     }
 
     private var routing_mode: Binding<RoutingMode?> {
