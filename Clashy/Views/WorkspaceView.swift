@@ -82,10 +82,11 @@ struct WorkspaceView: View {
             .navigationSplitViewColumnWidth(min: 170, ideal: 193, max: 225)
         } detail: {
             let section = model.selection
-            let page = content_section ?? section
+            let requested = model.workspace_visible ? section : nil
             // A Group would recreate the toolbar items for each selected page.
             Color.workspace_background.ignoresSafeArea(edges: .top).overlay {
-                switch page {
+                switch content_section {
+                case nil: EmptyView()
                 case .overview: OverviewView()
                 case .proxies: ProxiesView()
                 case .subscriptions: SubscriptionsView()
@@ -95,12 +96,13 @@ struct WorkspaceView: View {
                 case .logs: LogsView()
                 }
             }
-            .allowsHitTesting(page == section)
-            .task(id: section) {
-                // Let the selection and title update before building the next page.
-                if page != section { await Task.yield() }
-                guard !Task.isCancelled, model.selection == section else { return }
-                content_section = section
+            .allowsHitTesting(content_section == section)
+            .task(id: requested) {
+                guard let requested, content_section != requested else { return }
+                // Present the window, selection and title before building a new page.
+                await Task.yield()
+                guard !Task.isCancelled, model.workspace_visible, model.selection == requested else { return }
+                content_section = requested
             }
             .navigationTitle(section.title)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)

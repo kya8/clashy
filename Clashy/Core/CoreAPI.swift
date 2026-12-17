@@ -184,29 +184,34 @@ struct TrafficSample: Decodable {
     let down: Int64
 }
 
-struct LogEntry: Identifiable {
+@MainActor
+final class LogEntry: Identifiable {
     let id = UUID()
     let time = Date.now
-    let level: String
-    let message: String
+    private let output: String
 
-    init(output: String) {
+    init(output: String) { self.output = output }
+
+    var level: String { decoded.level }
+    var message: String { decoded.message }
+
+    // Most lines collected in the background may never be displayed.
+    private lazy var decoded: (level: String, message: String) = {
         guard let level_start = output.range(of: " level=")?.upperBound,
               let message_field = output.range(of: " msg="),
               level_start <= message_field.lowerBound else {
-            level = "core"
-            message = output
-            return
+            return ("core", output)
         }
         let output_level = String(output[level_start..<message_field.lowerBound])
-        switch output_level {
-        case "warn": level = "warning"
-        case "fatal", "panic": level = "error"
-        default: level = output_level
+        let level = switch output_level {
+        case "warn": "warning"
+        case "fatal", "panic": "error"
+        default: output_level
         }
         let text = String(output[message_field.upperBound...])
-        message = (try? JSONDecoder().decode(String.self, from: Data(text.utf8))) ?? text
-    }
+        let message = (try? JSONDecoder().decode(String.self, from: Data(text.utf8))) ?? text
+        return (level, message)
+    }()
 }
 
 private final class NoRedirects: NSObject, URLSessionTaskDelegate {

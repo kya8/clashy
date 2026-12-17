@@ -26,6 +26,9 @@ enum Helper {
         child.standardInput = FileHandle.nullDevice
         child.standardOutput = FileHandle.standardOutput
         child.standardError = FileHandle.standardError
+        // waitUntilExit() polls the run loop even when the core is idle.
+        let exited = DispatchSemaphore(value: 0)
+        child.terminationHandler = { _ in exited.signal() }
         do {
             try child.run()
         } catch {
@@ -40,7 +43,7 @@ enum Helper {
                 if child.isRunning { kill(child.processIdentifier, SIGKILL) }
             }
         }
-        child.waitUntilExit()
+        exited.wait()
         return child.terminationStatus
     }
 }

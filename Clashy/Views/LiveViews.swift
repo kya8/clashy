@@ -116,8 +116,15 @@ struct LogsView: View {
     @State private var last_visible: LogEntry.ID?
 
     var body: some View {
+        // SwiftUI retains this page after close. Only observe the log while visible.
+        if model.workspace_visible {
+            content
+        }
+    }
+
+    private var content: some View {
         let entries = visible_logs
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             PageControls {
                 Picker("Level", selection: $level) {
                     Text("All").tag("all")
