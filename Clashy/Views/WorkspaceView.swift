@@ -63,7 +63,8 @@ struct WorkspaceView: View {
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 193, max: 225)
         } detail: {
-            Group {
+            // A Group would recreate the toolbar items for each selected page.
+            Color.workspace_background.ignoresSafeArea(edges: .top).overlay {
                 switch model.selection {
                 case .overview: OverviewView()
                 case .proxies: ProxiesView()
@@ -74,8 +75,6 @@ struct WorkspaceView: View {
                 case .logs: LogsView()
                 }
             }
-            .background(Color.workspace_background)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
