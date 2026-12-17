@@ -161,7 +161,7 @@ struct SubscriptionEditor: View {
                             .labelsHidden()
                             .frame(width: 65)
                         Text(draft.refresh_interval_hours == 1 ? "hour" : "hours")
-                        Text(draft.refresh_interval_hours == nil ? "Enter a whole number ≥ 0" : "0 turns it off")
+                        Text(draft.refresh_interval_hours == nil ? "Enter a whole number ≥ 0" : "0 to disable")
                             .foregroundStyle(draft.refresh_interval_hours == nil ? Color.red : .secondary)
                     }
                 }
