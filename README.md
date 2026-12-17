@@ -2,6 +2,20 @@
 
 Clashy is a native SwiftUI client for Clash on macOS 27 and later.
 
+## Features
+
+- A native, focused app with no bloat whatsoever. The full release bundle
+  (unpacked) is only ~7 MB in size.
+- A sleek, functional interface designed for macOS, made with SwiftUI.
+  Light/dark mode and alternative app icons are available. View and manage your
+  subscriptions, connections, and proxies at a glance.
+- Set and restore system proxy settings automatically with an opt-in helper.
+- Override upstream configuration with a simple YAML overlay or an arbitrary
+  javascript function.
+- Special care is taken to deliver snappy UI visuals, while ensuring absolutely
+  minimal resource usage at background.
+  CPU usage basically stays at 0.0% when the app window is not shown.
+
 <p align="center">
     <img src="doc/image/clashy-main-light.jxl" width="48%" alt="Light" />
     <img src="doc/image/clashy-main-dark.jxl" width="48%" alt="Dark" />
