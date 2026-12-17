@@ -35,18 +35,29 @@ cleanup() {
 }
 trap cleanup EXIT
 app="$stage/clashy.app"
-helper="$app/Contents/Helpers/io.kya8.clashy.proxy-helper"
+identifier=io.kya8.clashy.proxy-helper
+helper="$app/Contents/Helpers/$identifier"
 /usr/bin/ditto "$out/DerivedData/Build/Products/Release/clashy.app" "$app"
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/ProxyHelper"
+# Embed the version in the executable so Clashy can inspect an installed
+# helper without launching it, even when its XPC protocol has changed.
+info="$stage/Helper-Info.plist"
+plutil -create xml1 "$info"
+plutil -insert CFBundleIdentifier -string "$identifier" "$info"
+for key in ClashyVersion ClashyMinimumHelperVersion ClashyLatestHelperVersion; do
+    value=$(plutil -extract "$key" raw "$app/Contents/Info.plist")
+    plutil -insert "$key" -string "$value" "$info"
+done
 xcrun swiftc -parse-as-library -swift-version 6 -O -target "$arch-apple-macos27.0" \
     -module-cache-path "$out/ModuleCache" \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$info" \
     Clashy/Core/ClashyError.swift Clashy/Core/ProxySettings.swift \
     Clashy/Core/ProxyHelperProtocol.swift ProxyHelper/ProxyHelperMain.swift -o "$helper"
 /usr/bin/install -m 644 ProxyHelper/manage "$app/Contents/Resources/ProxyHelper/manage"
 chmod -R a+rX "$app"
 /usr/bin/codesign --force --sign "$identity" "$@" --options runtime --timestamp=none \
     "$app/Contents/PlugIns/ClashyDockTile.docktileplugin"
-/usr/bin/codesign --force --sign "$identity" "$@" --identifier io.kya8.clashy.proxy-helper \
+/usr/bin/codesign --force --sign "$identity" "$@" --identifier "$identifier" \
     --options runtime --timestamp=none "$helper"
 /usr/bin/codesign --force --sign "$identity" "$@" --options runtime --timestamp=none \
     --entitlements Support/Clashy.entitlements "$app"

@@ -132,11 +132,14 @@ private struct SystemProxySettings: View {
 private struct ProxyHelperSettings: View {
     @Environment(AppModel.self) private var model
     @State private var status = "Checking helper status…"
-    @State private var installed = false
+    @State private var installed: ProxyHelperInstallation?
     @State private var checking = false
     @State private var managing: ProxyHelperAction?
 
     private var can_manage: Bool { ProxyHelperInstaller.script_url != nil }
+    private var bundled_version: String? {
+        can_manage ? Bundle.main.object(forInfoDictionaryKey: "ClashyVersion") as? String : nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -146,7 +149,7 @@ private struct ProxyHelperSettings: View {
                 if checking || managing != nil { ProgressView().controlSize(.small) }
                 Button("Check Status") { Task { await refresh() } }
                 if can_manage {
-                    if installed {
+                    if installed != nil {
                         Button("Update…") { manage(.update) }
                         Button("Remove…", role: .destructive) { manage(.remove) }
                     } else {
@@ -155,6 +158,21 @@ private struct ProxyHelperSettings: View {
                 }
             }
             .disabled(checking || managing != nil || model.is_busy)
+            HStack(spacing: 12) {
+                if let installed {
+                    Text(installed.version.map { "Installed version \($0)" } ?? "Installed version unknown")
+                        .foregroundStyle(.secondary)
+                    if let update = installed.update {
+                        let title = update == .required ? "Update required" : "Update available"
+                        let target = bundled_version.map { " · \($0)" } ?? ""
+                        Label(title + target, systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(update == .required ? Color.orange : .blue)
+                    }
+                } else if let version = bundled_version {
+                    Text("Bundled version \(version)").foregroundStyle(.secondary)
+                }
+            }
+            .font(.subheadline)
             Text(status).font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -174,14 +192,14 @@ private struct ProxyHelperSettings: View {
 
     private func refresh() async {
         guard !checking, managing == nil else { return }
-        installed = ProxyHelperClient.is_installed
-        guard installed else {
+        installed = ProxyHelperInstallation.current
+        guard let installed else {
             status = can_manage
                 ? "Install once to change the system proxy without repeated authentication."
                 : "The helper installer is available in a certificate-signed build."
             return
         }
-        guard ProxyHelperClient.is_compatible else {
+        guard installed.is_compatible else {
             status = can_manage ? "Update the helper to use it with this version of Clashy."
                                 : "The installed helper needs an update from a signed build."
             return

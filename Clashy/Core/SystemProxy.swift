@@ -35,7 +35,7 @@ final class SystemProxy {
     }
 
     private var use_helper: Bool {
-        ProxyHelperInstaller.script_url != nil && ProxyHelperClient.is_compatible
+        ProxyHelperInstaller.script_url != nil && ProxyHelperInstallation.current?.is_compatible == true
     }
 
     // Select a writer for each operation. Installing or removing the helper
@@ -63,19 +63,6 @@ final class SystemProxy {
 }
 
 enum ProxyHelperClient {
-    static var is_installed: Bool {
-        var metadata = stat()
-        return lstat(ProxyHelperIdentity.executable.path, &metadata) == 0 && metadata.st_uid == 0
-            && metadata.st_mode & S_IFMT == S_IFREG && metadata.st_mode & 0o022 == 0
-    }
-
-    static var is_compatible: Bool {
-        guard is_installed, let data = try? Data(contentsOf: ProxyHelperIdentity.plist),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let services = plist["MachServices"] as? [String: Bool] else { return false }
-        return services[ProxyHelperIdentity.service_name] == true
-    }
-
     // A connection lasts for a single write or status check.
     static func call(payload: Data? = nil) async throws {
         let requirement = try ProxyHelperIdentity.requirement(for: ProxyHelperIdentity.identifier)

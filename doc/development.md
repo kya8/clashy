@@ -47,3 +47,17 @@ to install the helper from that app.
 
 The helper accepts requests from the installing user’s Clashy app signed
 with the same certificate. Clashy and the core run as the logged-in user.
+
+### Helper versions
+
+Packaging embeds the app’s `git describe` version in the helper. Maintain
+two thresholds by hand in `Support/Info.plist` using an annotated release
+tag or the output of `git describe --match 'v[0-9]*.[0-9]*.[0-9]*' <commit>`.
+
+- Set `ClashyMinimumHelperVersion` to the earliest compatible helper.
+  Clashy prompts at launch if the installed helper is older.
+- Set `ClashyLatestHelperVersion` to the most recent helper enhancement.
+  Older compatible helpers get an update indicator in System Proxy settings.
+
+Leave both unchanged for app-only releases. For builds between tags,
+Clashy compares the commit distance from the tag and ignores the hash.

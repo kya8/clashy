@@ -34,7 +34,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         update_workspace_visibility(notification)
         Task { await present_notices() }
         Task { await menu_bar.observe_status() }
-        Task { await model.launch() }
+        Task {
+            await offer_helper_update()
+            await model.launch()
+        }
+    }
+
+    private func offer_helper_update() async {
+        guard model.storage_available, ProxyHelperInstaller.script_url != nil,
+              let helper = ProxyHelperInstallation.current, helper.update == .required else { return }
+        let alert = NSAlert()
+        alert.icon = model.settings.icon.image
+        alert.messageText = "Update the proxy helper?"
+        let version = helper.version.map { " (\($0))" } ?? ""
+        alert.informativeText = "Clashy can’t use the installed proxy helper\(version). If you skip this update, macOS may ask you to authorize proxy changes."
+        alert.addButton(withTitle: "Update…")
+        alert.addButton(withTitle: "Not Now").keyEquivalent = "\u{1b}"
+        if await present(alert) == .alertFirstButtonReturn {
+            await model.manage_proxy_helper(.update)
+        }
     }
 
     // One presenter for all scenes, including sheets and menu-bar-only sessions.
@@ -44,16 +62,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.icon = model.settings.icon.image
             alert.messageText = notice.title
             alert.informativeText = notice.message
-            let parent = NSApp.keyWindow ?? NSApp.mainWindow
-                ?? NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain }
-            if var window = parent, window.isVisible {
-                while let sheet = window.attachedSheet { window = sheet }
-                await alert.beginSheetModal(for: window)
-            } else {
-                NSApp.activate()
-                alert.runModal()
-            }
+            _ = await present(alert)
         }
+    }
+
+    private func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        let parent = NSApp.keyWindow ?? NSApp.mainWindow
+            ?? NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain }
+        if var window = parent, window.isVisible {
+            while let sheet = window.attachedSheet { window = sheet }
+            return await alert.beginSheetModal(for: window)
+        }
+        NSApp.activate()
+        return alert.runModal()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

@@ -20,6 +20,10 @@
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>ClashyBuildConfiguration</key>
     <string>$(CONFIGURATION)</string>
+    <key>ClashyMinimumHelperVersion</key>
+    <string>v0.3.0-1-g55c7aa8</string>
+    <key>ClashyLatestHelperVersion</key>
+    <string>v0.5.0-1-gd22df12</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <key>NSDockTilePlugIn</key>
