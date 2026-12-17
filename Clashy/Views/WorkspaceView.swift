@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WorkspaceView: View {
     @Environment(AppModel.self) private var model
+    @FocusState private var sidebar_focused: Bool
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var core_edits: CoreDraft?
     @State private var content_section: WorkspaceSection?
@@ -43,6 +44,7 @@ struct WorkspaceView: View {
                             .contentShape(Rectangle())
                             // Select on press while keeping the list's keyboard navigation.
                             .simultaneousGesture(LongPressGesture(minimumDuration: 0).onEnded { _ in
+                                sidebar_focused = true
                                 model.selection = section
                             })
                             .allowsWindowActivationEvents()
@@ -50,6 +52,7 @@ struct WorkspaceView: View {
                     }
                 }
                 .listStyle(.sidebar)
+                .focused($sidebar_focused)
 
                 VStack(alignment: .leading, spacing: 12) {
                     Divider()
