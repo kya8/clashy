@@ -18,6 +18,21 @@ case "$tags" in
     ;;
 esac
 
+# A tag push dispatches a separate run on release. Check the exact tag and
+# live branch tip both before signing and before publishing.
+if [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]; then
+  tag_sha=$(git rev-parse "refs/tags/$tags")
+  if [[ "$tags" != "$EXPECTED_TAG" || "$tag_sha" != "$EXPECTED_TAG_SHA" ]]; then
+    echo "The dispatched tag no longer matches the checkout. Skipping release." >&2
+    exit 0
+  fi
+  tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release" --jq '.object.sha')
+  if [[ "$GITHUB_SHA" != "$tip" ]]; then
+    echo "The release branch has moved. Skipping release." >&2
+    exit 0
+  fi
+fi
+
 # The single-release lookup by tag only returns published releases.
 existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
   --jq '.[].tag_name')

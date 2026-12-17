@@ -3,26 +3,70 @@ name: Release
 on:
   push:
     branches: [release]
-
-permissions:
-  # Listing drafts requires push access, even for the eligibility check.
-  contents: write
-
-concurrency:
-  group: release-${{ github.sha }}
-  cancel-in-progress: false
+    tags: ['v[0-9]+.[0-9]+.[0-9]+**']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Annotated version tag on the release tip
+        type: string
+        required: true
+      tag_sha:
+        description: Git object ID of the annotated tag
+        type: string
+        required: true
 
 jobs:
+  # Only the release branch can access the signing environment.
+  dispatch:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Start a release for an annotated tag at the branch tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git_api="repos/$GITHUB_REPOSITORY/git"
+          encoded_tag=$(jq -rn --arg tag "$GITHUB_REF_NAME" '$tag | @uri')
+          tag_sha=$(gh api "$git_api/ref/tags/$encoded_tag" \
+            --jq '.object | select(.type == "tag") | .sha')
+          if [[ -z "$tag_sha" ]]; then
+            echo "The pushed tag is lightweight. Skipping release."
+            exit 0
+          fi
+
+          target=$(gh api "$git_api/tags/$tag_sha" --jq '.object.sha')
+          tip=$(gh api "$git_api/ref/heads/release" --jq '.object.sha')
+          if [[ "$target" != "$tip" ||
+                ( "$GITHUB_SHA" != "$target" && "$GITHUB_SHA" != "$tag_sha" ) ]]; then
+            echo "The tag moved or does not point to the release tip. Skipping release."
+            exit 0
+          fi
+
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release \
+            -f tag="$GITHUB_REF_NAME" -f tag_sha="$tag_sha"
+
   release:
-    if: github.event.deleted == false
+    if: github.ref == 'refs/heads/release' && !github.event.deleted
     runs-on: xcode-27
+    permissions:
+      # Listing drafts requires push access, even for the eligibility check.
+      contents: write
+    concurrency:
+      group: release-${{ github.sha }}
+      cancel-in-progress: false
     environment:
       name: release
       deployment: false
+    env:
+      EXPECTED_TAG: ${{ inputs.tag }}
+      EXPECTED_TAG_SHA: ${{ inputs.tag_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.after }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
