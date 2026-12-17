@@ -101,7 +101,6 @@ struct WorkspaceView: View {
                 content_section = section
             }
             .navigationTitle(section.title)
-            .toolbar(removing: .title)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .onGeometryChange(for: ToolbarLayout.self) { geometry in
                 // Reserve space for the longest title so controls stay put across pages.

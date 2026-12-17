@@ -159,6 +159,8 @@ struct ClashyApp: App {
                     .frame(minWidth: 780, minHeight: 535)
             }
         }
+        // Removing the title in the view can restart mouse tracking as the window closes.
+        .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(.presented)
         .onChange(of: delegate.model.settings.appearance, initial: true) { _, appearance in
