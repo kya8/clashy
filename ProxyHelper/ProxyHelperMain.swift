@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Synchronization
 
 @main
 enum ProxyHelperMain {
@@ -47,13 +48,45 @@ enum ProxyHelperMain {
     }
 }
 
-final class ProxyHelperListener: NSObject, NSXPCListenerDelegate {
-    private let uid: uid_t
+final class ProxyHelperListener: NSObject, NSXPCListenerDelegate, Sendable {
+    private struct Activity {
+        var connections = 0
+        var idle_timer: Task<Void, Error>?
+    }
 
-    init(uid: uid_t) { self.uid = uid }
+    private let uid: uid_t
+    private let activity = Mutex(Activity())
+
+    init(uid: uid_t) {
+        self.uid = uid
+        super.init()
+        activity.withLock { $0.idle_timer = schedule_exit() }
+    }
+
+    private func schedule_exit() -> Task<Void, Error> {
+        Task { [weak self] in
+            try await Task.sleep(for: .seconds(60))
+            // A connection may have cancelled the timer just as it woke up.
+            self?.activity.withLock { _ in
+                if !Task.isCancelled { exit(EXIT_SUCCESS) }
+            }
+        }
+    }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         guard connection.effectiveUserIdentifier == uid else { return false }
+        // The app opens one connection per request and closes it after the reply.
+        activity.withLock { state in
+            state.idle_timer?.cancel()
+            state.idle_timer = nil
+            state.connections += 1
+        }
+        connection.invalidationHandler = { [self] in
+            activity.withLock { state in
+                state.connections -= 1
+                if state.connections == 0 { state.idle_timer = schedule_exit() }
+            }
+        }
         connection.exportedInterface = NSXPCInterface(with: ProxyHelperService.self)
         connection.exportedObject = ProxyHelperPeer()
         connection.resume()
