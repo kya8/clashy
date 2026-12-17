@@ -19,7 +19,7 @@ enum StatusMenuIcon {
             case .scout: draw_scout(context, awake: running || proxy, proxy: proxy)
             case .split: draw_split(context, running: running, proxy: proxy)
             }
-            if proxy { draw_badge(context, running: running) }
+            if proxy { draw_badge(context, icon: icon, running: running) }
             return true
         }
         image.isTemplate = true
@@ -80,17 +80,11 @@ enum StatusMenuIcon {
         }
         context.strokePath()
         context.restoreGState()
-
-        if proxy {
-            context.setBlendMode(.clear)
-            context.dot(badge, radius: 6.5)
-        }
     }
 
     private static func draw_split(_ context: CGContext, running: Bool, proxy: Bool) {
-        // Fit a smaller fork in the upper left when the badge is present.
-        let source = proxy ? CGPoint(x: 7, y: 12) : CGPoint(x: 12, y: 14.25)
-        let tip_y: CGFloat = proxy ? 1.5 : 1.75
+        let source = proxy ? CGPoint(x: 11.75, y: 12.25) : CGPoint(x: 12, y: 14.25)
+        let tip_y: CGFloat = 1.75
         let arm: CGFloat = proxy ? 5.5 : 7
         let head: CGFloat = proxy ? 3.5 : 4.5
         let fork = CGPoint(x: source.x, y: tip_y + arm)
@@ -115,9 +109,15 @@ enum StatusMenuIcon {
         }
     }
 
-    private static func draw_badge(_ context: CGContext, running: Bool) {
+    private static func draw_badge(_ context: CGContext, icon: AppIcon, running: Bool) {
+        let radius: CGFloat = 5.5
+        // Summit's slope connects directly to the badge.
+        if icon != .summit {
+            context.setBlendMode(.clear)
+            context.dot(badge, radius: radius + 1)
+        }
         context.setBlendMode(.normal)
-        context.dot(badge, radius: 5.5)
+        context.dot(badge, radius: radius)
         context.setBlendMode(.clear)
         context.translateBy(x: badge.x, y: badge.y)
         context.setLineWidth(1.8)
