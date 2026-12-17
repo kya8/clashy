@@ -1,7 +1,13 @@
 import Foundation
 
 enum AppIcon: String, CaseIterable, Codable, Identifiable {
-    case summit, scout, split
+    case summit, scout, swell
+
+    init(from decoder: Decoder) throws {
+        let name = try? decoder.singleValueContainer().decode(String.self)
+        self = name.flatMap(Self.init(rawValue:)) ?? .summit
+    }
+
     var id: Self { self }
     var title: String { rawValue.capitalized }
 }

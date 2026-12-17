@@ -10,7 +10,7 @@ extension AppIcon {
         switch self {
         case .summit: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage
         case .scout: NSImage(resource: .scout)
-        case .split: NSImage(resource: .split)
+        case .swell: NSImage(resource: .swell)
         }
     }
 }
@@ -21,7 +21,7 @@ struct BrandMark: View {
 
     private var thumbnail: NSImage {
         // Downsample at the display scale before SwiftUI composites the icon.
-        // Scout and Split only have full-size representations.
+        // Alternate icons only have full-size representations.
         let source = icon.image
         let edge = (size * 1.2).rounded()
         return NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in

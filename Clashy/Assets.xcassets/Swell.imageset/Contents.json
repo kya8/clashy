@@ -1,0 +1,18 @@
+{
+  "images": [
+    {
+      "idiom": "mac",
+      "scale": "1x",
+      "filename": "Swell.png"
+    },
+    {
+      "idiom": "mac",
+      "scale": "2x",
+      "filename": "Swell@2x.png"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

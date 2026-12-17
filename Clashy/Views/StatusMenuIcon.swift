@@ -17,7 +17,7 @@ enum StatusMenuIcon {
             switch icon {
             case .summit: draw_summit(context, running: running, proxy: proxy)
             case .scout: draw_scout(context, awake: running || proxy, proxy: proxy)
-            case .split: draw_split(context, running: running, proxy: proxy)
+            case .swell: draw_swell(context, running: running, proxy: proxy)
             }
             if proxy { draw_badge(context, icon: icon, running: running) }
             return true
@@ -80,6 +80,30 @@ enum StatusMenuIcon {
         }
         context.strokePath()
         context.restoreGState()
+    }
+
+    private static func draw_swell(_ context: CGContext, running: Bool, proxy: Bool) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: proxy ? 8.5 : 12, y: proxy ? 8.5 : 9)
+        context.rotate(by: -35 * .pi / 180)
+
+        let globe = CGRect(x: -8, y: -8, width: 16, height: 16)
+        if running {
+            context.fillEllipse(in: globe)
+            context.setBlendMode(.clear)
+        } else {
+            context.setLineWidth(2)
+            context.strokeEllipse(in: globe.insetBy(dx: 1, dy: 1))
+        }
+        context.setLineWidth(running ? 1.6 : 2)
+        let span: CGFloat = running ? 9 : 7
+        for y: CGFloat in running ? [-4, 0, 4] : [0] {
+            context.move(to: CGPoint(x: -span, y: y))
+            context.addCurve(to: CGPoint(x: span, y: y), control1: CGPoint(x: -1, y: y - 4),
+                             control2: CGPoint(x: 1, y: y + 4))
+        }
+        context.strokePath()
     }
 
     private static func draw_split(_ context: CGContext, running: Bool, proxy: Bool) {
