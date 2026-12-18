@@ -10,7 +10,7 @@ Clashy is a native Clash client for macOS 27 and later.
 ## Features
 
 - A lightweight, focused app with no bloat whatsoever. The full release bundle
-  (unpacked) is only __~7 MB__ in size.
+  (unpacked) is only __~6 MB__ in size.
 - Sleek interface designed for macOS, made with SwiftUI.
   Light/dark mode and alternative app icons are available. View and manage your
   subscriptions, connections, and proxies at a glance.

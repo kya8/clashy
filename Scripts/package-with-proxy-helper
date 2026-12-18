@@ -25,7 +25,8 @@ destination="$out/clashy.app"
 mkdir -p "$out"
 xcodebuild -project Clashy.xcodeproj -scheme Clashy -configuration Release \
     -derivedDataPath "$out/DerivedData" -destination "platform=macOS,arch=$arch" \
-    "ARCHS=$arch" "LIBYAML_PREFIX=$libyaml_prefix" CLASHY_FULL_BUILD=YES build
+    "ARCHS=$arch" "LIBYAML_PREFIX=$libyaml_prefix" \
+    CLASHY_FULL_BUILD=YES DEPLOYMENT_POSTPROCESSING=YES build
 stage=$(mktemp -d "$out/.package.XXXXXX")
 cleanup() {
     if [ -e "$stage/previous.app" ] && [ ! -e "$destination" ]; then
@@ -53,6 +54,7 @@ xcrun swiftc -parse-as-library -swift-version 6 -O -target "$arch-apple-macos27.
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$info" \
     Clashy/Core/ClashyError.swift Clashy/Core/ProxySettings.swift \
     Clashy/Core/ProxyHelperProtocol.swift ProxyHelper/ProxyHelperMain.swift -o "$helper"
+xcrun strip -D "$helper"
 /usr/bin/install -m 644 ProxyHelper/manage "$app/Contents/Resources/ProxyHelper/manage"
 chmod -R a+rX "$app"
 /usr/bin/codesign --force --sign "$identity" "$@" --options runtime --timestamp=none \
