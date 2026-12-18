@@ -14,45 +14,12 @@ enum Helper {
             return 1
         }
     }
-
-    // A private pipe is held open by the UI. EOF also stops the core after a force quit.
-    static func supervise(executable: String, directory: String, config: String) -> Int32 {
-        let child = Process()
-        child.executableURL = URL(filePath: executable)
-        child.currentDirectoryURL = URL(filePath: directory, directoryHint: .isDirectory)
-        child.arguments = ["-d", directory, "-f", config]
-        child.environment = ProcessInfo.processInfo.environment.filter {
-            !$0.key.hasPrefix("CLASH_") && $0.key != "SAFE_PATHS"
-        }
-        child.standardInput = FileHandle.nullDevice
-        child.standardOutput = FileHandle.standardOutput
-        child.standardError = FileHandle.standardError
-        // waitUntilExit() polls the run loop even when the core is idle.
-        let exited = DispatchSemaphore(value: 0)
-        child.terminationHandler = { _ in exited.signal() }
-        do {
-            try child.run()
-        } catch {
-            try? FileHandle.standardError.write(contentsOf: Data(error.localizedDescription.utf8))
-            return 1
-        }
-        DispatchQueue.global().async {
-            _ = FileHandle.standardInput.availableData
-            guard child.isRunning else { return }
-            child.terminate()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
-                if child.isRunning { kill(child.processIdentifier, SIGKILL) }
-            }
-        }
-        exited.wait()
-        return child.terminationStatus
-    }
 }
 
 @MainActor
 final class CoreProcess {
     private let process = Process()
-    private let lifeline = Pipe()
+    private var stop_waiter: CheckedContinuation<Void, Never>?
     var is_running: Bool { process.isRunning }
 
     init(binary: String, files: AppFiles, log: CoreLog,
@@ -60,22 +27,30 @@ final class CoreProcess {
         guard FileManager.default.isExecutableFile(atPath: binary) else {
             throw ClashyError("Select Clash in the sidebar and choose a valid core executable.")
         }
-        // Drain output on the pipe's queue. Only EOF needs to notify the app model.
+        process.executableURL = URL(filePath: binary)
+        process.currentDirectoryURL = files.core
+        process.arguments = ["-d", files.core.path, "-f", files.config.path]
+        process.environment = ProcessInfo.processInfo.environment.filter {
+            !$0.key.hasPrefix("CLASH_") && $0.key != "SAFE_PATHS"
+        }
+        process.standardInput = FileHandle.nullDevice
+        process.terminationHandler = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                stop_waiter?.resume()
+                await on_exit(self)
+            }
+        }
+
+        // Drain output on the pipe's queue without waking the main actor.
         let log_pipe = Pipe()
         let reader = Mutex(LogReader())
-        log_pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        log_pipe.fileHandleForReading.readabilityHandler = { handle in
             let bytes = handle.availableData
             let batch = reader.withLock { $0.read(bytes) }
             log.append(batch)
-            guard bytes.isEmpty else { return }
-            handle.readabilityHandler = nil
-            Task { @MainActor [weak self] in
-                if let self { await on_exit(self) }
-            }
+            if bytes.isEmpty { handle.readabilityHandler = nil }
         }
-        process.executableURL = Bundle.main.executableURL
-        process.arguments = ["--supervise-core", binary, files.core.path, files.config.path]
-        process.standardInput = lifeline
         process.standardOutput = log_pipe
         process.standardError = log_pipe
         do {
@@ -87,12 +62,17 @@ final class CoreProcess {
     }
 
     func stop() async {
-        try? lifeline.fileHandleForWriting.close()
-        let deadline = ContinuousClock.now + .seconds(5)
-        while process.isRunning && ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
+        guard process.isRunning else { return }
+        let force_stop = Task { [process] in
+            try await Task.sleep(for: .seconds(3))
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }
-        if process.isRunning { process.terminate() }
+        await withCheckedContinuation { continuation in
+            stop_waiter = continuation
+            process.terminate()
+        }
+        force_stop.cancel()
+        stop_waiter = nil
     }
 
     static func compile(_ request: ConfigRequest, using files: AppFiles) async throws -> String {

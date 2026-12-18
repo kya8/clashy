@@ -157,6 +157,10 @@ final class AppModel {
                 }
             }
         }
+        // A user-initiated stop may already be waiting for the core to exit.
+        if phase == .stopping {
+            for await phase in Observations({ self.phase }) where phase != .stopping { break }
+        }
         await stop_core()
         system_proxy.release_authorization()
         return true
@@ -613,12 +617,12 @@ final class AppModel {
         }
         phase = .starting
         live_error = nil
-        var pending: Runtime?
         do {
             let reserved_port = try LoopbackPort()
             let port = reserved_port.number
             let secret = UUID().uuidString + UUID().uuidString
             let yaml = try await compile(saved, port: port, secret: secret)
+            guard phase == .starting else { return }
             try Data(yaml.utf8).write(to: files.config, options: .atomic)
             try reserved_port.release()
             let startup_time = Date.now
@@ -626,23 +630,24 @@ final class AppModel {
                 await self?.core_exited(process)
             }
             let api = CoreAPI(port: port, secret: secret)
-            let new_runtime = Runtime(process: process, api: api, yaml: yaml)
-            pending = new_runtime
+            // Quit must be able to stop the core during the controller handshake.
+            runtime = Runtime(process: process, api: api, yaml: yaml)
             let deadline = ContinuousClock.now + .seconds(45)
             var handshake: CoreVersion?
-            while process.is_running, ContinuousClock.now < deadline {
+            while phase == .starting, process.is_running, ContinuousClock.now < deadline {
                 handshake = try? await api.version()
                 if handshake != nil { break }
                 try await Task.sleep(for: .milliseconds(250))
             }
+            guard phase == .starting else { return }
             guard let handshake, process.is_running else {
                 let last = log.entries.last(where: { $0.time >= startup_time })?.message
                 throw ClashyError(last ?? "The Clash core did not open its local controller. Check the Logs view for details.")
             }
             let current = try await api.status()
+            guard phase == .starting else { return }
             try validate_listener_overrides(settings.overrides, current)
             guard process.is_running else { throw ClashyError("The Clash core exited during startup.") }
-            runtime = new_runtime
             version = handshake.version
             status = current
             active_name = saved.active?.name
@@ -653,9 +658,8 @@ final class AppModel {
                 do { try await enable_system_proxy(current) } catch { present("Couldn’t enable the system proxy", error) }
             }
         } catch {
-            pending?.api.invalidate()
-            await pending?.process.stop()
-            try? FileManager.default.removeItem(at: files.config)
+            guard phase == .starting else { return }
+            await stop_core()
             phase = .failed
             throw error
         }
@@ -667,10 +671,12 @@ final class AppModel {
     }
 
     private func stop_core() async {
-        guard let runtime else { return }
+        guard phase == .starting || phase == .running else { return }
         phase = .stopping
-        detach()
-        await runtime.process.stop()
+        if let runtime {
+            detach()
+            await runtime.process.stop()
+        }
         try? FileManager.default.removeItem(at: files.config)
         phase = .stopped
     }
@@ -752,7 +758,7 @@ final class AppModel {
     }
 
     private func core_exited(_ process: CoreProcess) async {
-        guard runtime?.process === process else { return }
+        guard has_live_core, runtime?.process === process else { return }
         detach()
         try? FileManager.default.removeItem(at: files.config)
         phase = .stopping
@@ -768,7 +774,7 @@ final class AppModel {
     }
 
     private func update_live_monitoring() {
-        guard workspace_visible, let source = runtime else {
+        guard workspace_visible, has_live_core, let source = runtime else {
             for job in monitor_jobs { job.cancel() }
             monitor_jobs.removeAll()
             connections = []

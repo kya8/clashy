@@ -6,14 +6,10 @@ enum ClashyEntry {
     @MainActor static func main() {
         umask(0o077)
         let arguments = CommandLine.arguments
-        switch arguments.dropFirst().first {
-        case "--compile-config" where arguments.count == 4:
+        if arguments.count == 4, arguments[1] == "--compile-config" {
             exit(Helper.compile(input: arguments[2], output: arguments[3]))
-        case "--supervise-core" where arguments.count == 5:
-            exit(Helper.supervise(executable: arguments[2], directory: arguments[3], config: arguments[4]))
-        default:
-            ClashyApp.main()
         }
+        ClashyApp.main()
     }
 }
 
