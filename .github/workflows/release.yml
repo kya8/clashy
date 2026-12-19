@@ -78,12 +78,19 @@ jobs:
           tag=$(.github/scripts/release-tag.sh)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Check out dependencies and build Mihomo
+      - name: Check out dependencies
         if: steps.check.outputs.tag != ''
-        run: |
-          git submodule update --init -- ThirdParty/libyaml ThirdParty/mihomo
-          brew install go
-          ./build.sh mihomo "$RUNNER_TEMP/mihomo"
+        run: git submodule update --init -- ThirdParty/libyaml ThirdParty/mihomo
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.check.outputs.tag != ''
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: ThirdParty/mihomo/go.sum
+
+      - name: Build Mihomo
+        if: steps.check.outputs.tag != ''
+        run: ./build.sh mihomo "$RUNNER_TEMP/mihomo"
 
       - name: Build and sign full releases with and without Mihomo
         if: steps.check.outputs.tag != ''
