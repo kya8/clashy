@@ -5,22 +5,22 @@ For configuration and everyday use, see the [usage guide](usage.md).
 
 ## Build and run
 
-Install Xcode 27 or later and the build-time dependency `libyaml`
-(`brew install libyaml`). Open `Clashy.xcodeproj`, select the **Clashy**
-scheme, and run it on **My Mac**.
-
-The project uses `/opt/homebrew/opt/libyaml` by default. If Homebrew uses
-another prefix, set `LIBYAML_PREFIX` to the path from `brew --prefix libyaml`.
-
-To build a Release bundle, run this command from the project root.
+Install Xcode 27 or later and run these commands from the project root.
 
 ```sh
-xcodebuild -scheme Clashy -configuration Release -derivedDataPath build build \
-  LIBYAML_PREFIX="$(brew --prefix libyaml)"
+git submodule update --init -- ThirdParty/libyaml
+./build.sh
 ```
 
-The `clashy.app` bundle is in `build/Build/Products/Release`. It links libyaml
-statically. Supply the Clash core executable separately.
+The script builds static libyaml with CMake, falling back to Xcode's C
+compiler. Xcode can then use the library in `build/deps/libyaml`. Set
+`LIBYAML_PREFIX` to use an existing static installation instead.
+
+Run `./build.sh` for Debug or `./build.sh release` for Release. Both put
+`clashy.app` in `build/Build/Products/<configuration>`, link libyaml
+statically and use a separately supplied core.
+
+Run `./build.sh unsigned` to reproduce the CI archive in `build/ci/`.
 
 ## Package the optional privileged proxy helper
 
@@ -35,11 +35,11 @@ certificate for future releases. Gatekeeper checks still apply to downloaded
 self-signed builds.
 
 ```sh
-Scripts/package-with-proxy-helper "Clashy Release"
+./build.sh full "Clashy Release"
 ```
 
 Replace `Clashy Release` with the certificate’s name or fingerprint. If the
-identity lives in a separate keychain, pass its path as the second argument.
+identity lives in a separate keychain, pass its path after the identity.
 
 The packaged app is in `build/proxy-helper-release/clashy.app`. Follow the
 [helper setup instructions](usage.md#optional-privileged-proxy-helper)
@@ -47,6 +47,24 @@ to install the helper from that app.
 
 The helper accepts requests from the installing user’s Clashy app signed
 with the same certificate. Clashy and the core run as the logged-in user.
+
+### Bundled core
+
+Leave `MIHOMO_BINARY` unset to omit the core. To bundle it, install Go
+and prepare the executable and its notices in a fresh directory.
+
+```sh
+git submodule update --init -- ThirdParty/mihomo
+./build.sh mihomo local/core-release
+MIHOMO_BINARY=local/core-release/mihomo ./build.sh full "Clashy Release"
+```
+
+This produces signed ZIPs with and without Mihomo alongside the bundled app.
+
+To update a pin, check out a release tag in the submodule and stage the
+submodule path in Clashy. Mihomo preparation reads the tag from Git.
+Keep the linked source, dependencies and build script available for as
+long as the binary is offered.
 
 ### Helper versions
 

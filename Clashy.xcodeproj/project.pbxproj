@@ -43,7 +43,7 @@
             alwaysOutOfDate = 1;
             buildActionMask = 2147483647;
             files = ();
-            inputPaths = ("$(SRCROOT)/Support/Info.plist", "$(SRCROOT)/Scripts/generate-info-plist");
+            inputPaths = ("$(SRCROOT)/Support/Info.plist", "$(SRCROOT)/Scripts/generate-info-plist.sh");
             name = "Generate versioned Info.plist";
             outputPaths = ("$(INFOPLIST_FILE)");
             runOnlyForDeploymentPostprocessing = 0;

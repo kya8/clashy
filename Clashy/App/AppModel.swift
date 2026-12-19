@@ -84,9 +84,17 @@ final class AppModel {
         var yaml: String
     }
 
+    // Resolve the default in the current app bundle, even after a move or upgrade.
+    let bundled_core_path: String? = {
+        guard let url = Bundle.main.url(forResource: "mihomo", withExtension: nil, subdirectory: "Core"),
+              FileManager.default.isExecutableFile(atPath: url.path) else { return nil }
+        return url.path
+    }()
+
     var settings: Preferences { saved.settings }
+    var core_path: String? { settings.executable_path ?? bundled_core_path }
     var ready_to_start: Bool {
-        storage_available && settings.executable_path != nil && saved.active != nil
+        storage_available && core_path != nil && saved.active != nil
     }
     var has_live_core: Bool { phase == .running }
     var core_action_title: String { has_live_core ? "Stop Clash" : "Start Clash" }
@@ -612,7 +620,7 @@ final class AppModel {
     }
 
     private func start() async throws {
-        guard let binary = settings.executable_path, saved.active != nil else {
+        guard let binary = core_path, saved.active != nil else {
             throw ClashyError("Choose a Clash core executable and add a subscription to get started.")
         }
         phase = .starting

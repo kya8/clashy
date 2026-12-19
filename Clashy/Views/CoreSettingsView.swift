@@ -82,11 +82,18 @@ struct CoreSettingsView: View {
             Form {
                 Section {
                     LabeledContent("Clash core executable") {
-                        Text(model.settings.executable_path ?? "No binary selected")
+                        let bundled = model.bundled_core_path != nil
+                        Text(model.settings.executable_path ?? (bundled ? "Mihomo (bundled)" : "No binary selected"))
                             .foregroundStyle(.secondary)
                             .truncationMode(.middle).lineLimit(1).textSelection(.enabled)
+                        if bundled && model.settings.executable_path != nil {
+                            Button("Use Bundled") {
+                                model.change_preferences { $0.executable_path = nil }
+                            }
+                        }
                         Button("Choose…") { model.choose_binary() }
                     }
+                    .disabled(model.is_busy)
                 } footer: {
                     if model.has_live_core {
                         Text("Clashy uses the new executable the next time you start the core.")

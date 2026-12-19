@@ -335,10 +335,10 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Get Started").font(.headline)
                 HStack(spacing: 9) {
-                    Label("Clash core executable", systemImage: model.settings.executable_path == nil ? "circle" : "checkmark.circle.fill")
+                    Label("Clash core executable", systemImage: model.core_path == nil ? "circle" : "checkmark.circle.fill")
                         .symbolRenderingMode(.hierarchical)
                     Spacer()
-                    if model.settings.executable_path == nil {
+                    if model.core_path == nil {
                         Button("Choose Binary…") { model.choose_binary() }
                     }
                 }

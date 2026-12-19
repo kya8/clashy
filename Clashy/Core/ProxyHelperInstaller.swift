@@ -18,7 +18,7 @@ actor ProxyHelperInstaller {
     static let shared = ProxyHelperInstaller()
 
     static var script_url: URL? {
-        Bundle.main.url(forResource: "manage", withExtension: nil, subdirectory: "ProxyHelper")
+        Bundle.main.url(forResource: "manage", withExtension: "sh", subdirectory: "ProxyHelper")
     }
 
     func perform(_ action: ProxyHelperAction) throws {
@@ -29,7 +29,7 @@ actor ProxyHelperInstaller {
         guard SecCodeCopySelf([], &running) == errSecSuccess, let running,
               SecCodeCheckValidity(running, [], nil) == errSecSuccess,
               SecCodeCopyStaticCode(running, [], &code) == errSecSuccess, let code,
-              SecCodeValidateFileResource(code, "Resources/ProxyHelper/manage" as CFString, data as CFData, []) == errSecSuccess,
+              SecCodeValidateFileResource(code, "Resources/ProxyHelper/manage.sh" as CFString, data as CFData, []) == errSecSuccess,
               let source = String(data: data, encoding: .utf8) else {
             throw ClashyError("Clashy couldn’t verify the proxy helper installer. Reinstall the signed app and try again.")
         }
@@ -37,7 +37,7 @@ actor ProxyHelperInstaller {
         // Pass the verified bytes by value. Never reopen a writable script path
         // as root, or interpolate a bundle path into AppleScript source.
         let requirement = try ProxyHelperIdentity.requirement(for: ProxyHelperIdentity.identifier)
-        let arguments = [source, "manage", action.rawValue, String(getuid()), Bundle.main.bundlePath, requirement]
+        let arguments = [source, url.lastPathComponent, action.rawValue, String(getuid()), Bundle.main.bundlePath, requirement]
         let event = NSAppleEventDescriptor(
             eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenDocuments),
             targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),

@@ -17,16 +17,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install libyaml
-        run: brew install libyaml
+      - name: Check out libyaml
+        run: git submodule update --init --depth 1 -- ThirdParty/libyaml
 
       - name: Build unsigned app without the privileged helper
         run: |
-          xcodebuild -project Clashy.xcodeproj -scheme Clashy \
-            -configuration Release -derivedDataPath build/ci \
-            -destination 'platform=macOS,arch=arm64' ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            LIBYAML_PREFIX="$(brew --prefix libyaml)" build
+          ./build.sh unsigned
           app=build/ci/Build/Products/Release/clashy.app
           if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
             expected_version=g$(git rev-parse --short HEAD)
@@ -36,10 +32,10 @@ jobs:
           test "$(plutil -extract ClashyVersion raw "$app/Contents/Info.plist")" = "$expected_version"
           test "$(lipo -archs "$app/Contents/MacOS/clashy")" = arm64
           test ! -e "$app/Contents/Helpers/io.kya8.clashy.proxy-helper"
-          ditto -c -k --keepParent "$app" clashy-macos-arm64-unsigned.zip
+          test ! -e "$app/Contents/Resources/Core"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: clashy-macos-arm64-unsigned.zip
+          path: build/ci/clashy-macos-arm64-unsigned.zip
           archive: false
           if-no-files-found: error

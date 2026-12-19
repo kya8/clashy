@@ -75,34 +75,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$(.github/scripts/release-tag)
+          tag=$(.github/scripts/release-tag.sh)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Install libyaml
+      - name: Check out dependencies and build Mihomo
         if: steps.check.outputs.tag != ''
-        run: brew install libyaml
+        run: |
+          git submodule update --init -- ThirdParty/libyaml ThirdParty/mihomo
+          brew install go
+          ./build.sh mihomo "$RUNNER_TEMP/mihomo"
 
-      - name: Build and sign the app and privileged helper
+      - name: Build and sign full releases with and without Mihomo
         if: steps.check.outputs.tag != ''
         env:
           SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
           SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
-        run: .github/scripts/sign-release
+        run: |
+          source .github/scripts/signing-keychain.sh
+          MIHOMO_BINARY="$RUNNER_TEMP/mihomo/mihomo" ./build.sh full "$identity" "$keychain"
 
-      - name: Publish the signed bundle
+      - name: Publish both signed bundles
         if: steps.check.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.check.outputs.tag }}
         run: |
-          app=build/proxy-helper-release/clashy.app
+          out=build/proxy-helper-release
+          app="$out/clashy.app"
           test "$(plutil -extract ClashyVersion raw "$app/Contents/Info.plist")" = "$TAG"
-          # Slashes separate paths and gh treats # as an asset label separator.
-          archive="clashy-${TAG//[\/#]/-}-macos-arm64.zip"
-          ditto -c -k --keepParent "$app" "$archive"
+          archive="$out/clashy-${TAG//[\/#]/-}-macos-arm64"
 
           # A release may have appeared or the tag may have moved during signing.
-          tag=$(.github/scripts/release-tag)
+          tag=$(.github/scripts/release-tag.sh)
           if [[ -z "$tag" ]]; then exit 0; fi
           encoded_tag=$(jq -rn --arg tag "$TAG" '$tag | @uri')
           remote=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$encoded_tag" --jq '.object.sha')
@@ -110,4 +114,11 @@ jobs:
             echo "::error::The release tag changed during the build."
             exit 1
           fi
-          gh release create "$TAG" "$archive" --verify-tag --title "$TAG" --notes-from-tag
+          mihomo_tag=$(git -C ThirdParty/mihomo describe --tags --exact-match --match 'v[0-9]*')
+          upstream=https://github.com/MetaCubeX/mihomo
+          build_script="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/Scripts/prepare-mihomo.sh"
+          gh release create "$TAG" "$archive.zip" "$archive-with-core.zip" \
+            --verify-tag --title "$TAG" --notes-file - <<EOF
+          The **-with-core.zip** download includes Mihomo $mihomo_tag (GPLv3).
+          [Source code]($upstream/tree/$mihomo_tag) · [Build script]($build_script) · [Dependency sources]($upstream/releases/download/$mihomo_tag/vendor.tar.gz)
+          EOF

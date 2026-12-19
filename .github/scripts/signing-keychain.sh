@@ -1,4 +1,5 @@
 #!/bin/bash
+# Sourced in the release step. The temporary keychain lives until that step exits.
 set -euo pipefail
 umask 077
 
@@ -36,5 +37,3 @@ if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
   echo "::error::The PKCS#12 file must contain one code-signing identity." >&2
   exit 1
 fi
-
-Scripts/package-with-proxy-helper "$identity" "$keychain"

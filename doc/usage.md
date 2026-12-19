@@ -109,9 +109,12 @@ in the same place. These actions leave the system proxy unchanged.
 ## Clash core settings
 
 Click the sliders icon between **Subscriptions** and **Rules** in the
-sidebar. Use **Choose…** to switch executables on the next start. Click
-**Apply** to update the running core with your overrides. Clashy keeps
-these overrides when you switch subscriptions.
+sidebar. **Choose…** selects an external executable for the next start.
+That choice takes precedence over a bundled core. Click **Use Bundled**
+to switch back if your build includes Mihomo.
+
+Click **Apply** to update the running core with your overrides. Clashy
+keeps these overrides when you switch subscriptions.
 
 ### Proxy ports
 
