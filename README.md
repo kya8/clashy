@@ -15,8 +15,8 @@ Clashy is a native Clash client for macOS 27 and later.
   Light/dark mode and alternative app icons are available. View and manage your
   subscriptions, connections, and proxies at a glance.
 - Set and restore system proxy settings automatically with an opt-in helper.
-- Override upstream configuration with a simple YAML overlay or an arbitrary
-  javascript function.
+- Powerful overwrite functionality to override upstream configuration with a
+  series of simple YAML overlays or arbitrary javascript functions.
 - Special care is taken to deliver snappy UI controls while keeping background
   resource usage to absolute minimum.
   CPU usage basically stays at __0.0%__ when the app window is not shown.
@@ -29,14 +29,15 @@ to use the bundled [Mihomo](https://github.com/MetaCubeX/mihomo) core or
 the smaller ZIP to supply your own.
 Extract the ZIP and move __Clashy.app__ into __Applications__.
 
-Clashy is MIT-licensed. The bundled Mihomo core is licensed under GPLv3.
-See `Contents/Resources/Core/` for its license and dependency notices,
-and the release notes for source links.
-
-> [!NOTE]
+> [!TIP]
 > The pre-built app bundle for macOS is self-signed, meaning macOS might refuse
 > to run the app by default. You may need to explicitly allow it, or simply
 > remove xattrs on the downloaded bundle.
+
+> [!NOTE]
+> Clashy is MIT-licensed. The bundled Mihomo core is licensed under GPLv3.
+> See `Contents/Resources/Core/` for its license and dependency notices,
+> and the release notes for source links.
 
 # Getting started
 
