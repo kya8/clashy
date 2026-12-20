@@ -2,6 +2,8 @@
 
 For initial setup, see [Getting started](../README.md#getting-started).
 For configuration and everyday use, see the [usage guide](usage.md).
+The [migration and compatibility guide](compatibility.md) lists the paths
+Clashy supports and explains when we may remove them.
 
 ## Build and run
 
