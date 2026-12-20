@@ -9,8 +9,6 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             SystemProxySettings()
                 .tabItem { Label("System Proxy", systemImage: "network") }
-            OverwriteSettings()
-                .tabItem { Label("Overwrite", systemImage: "curlybraces") }
         }
         .padding(14)
         .frame(width: 580, height: 535)
@@ -112,7 +110,7 @@ private struct SidebarEditor: View {
             }
         }
         .padding(20)
-        .frame(width: 404, height: 406)
+        .frame(width: 404, height: 444)
     }
 
     private func row(_ section: WorkspaceSection) -> some View {
@@ -281,106 +279,5 @@ private struct ProxyHelperSettings: View {
         } catch {
             status = "Helper unavailable. Check the installing account and signing certificate."
         }
-    }
-}
-
-private struct OverwriteSettings: View {
-    @Environment(AppModel.self) private var model
-    @State private var draft: ConfigOverwrite?
-    @State private var shows_help = false
-    @State private var applying = false
-
-    var body: some View {
-        let overwrite = Binding(get: { draft ?? model.settings.overwrite }, set: { draft = $0 })
-        let is_yaml = overwrite.wrappedValue.mode == .yaml
-        let source = is_yaml ? overwrite.overlay : overwrite.script
-        let has_changes = overwrite.wrappedValue != model.settings.overwrite
-
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Picker("Format", selection: overwrite.mode) {
-                    Text("YAML Overlay").tag(OverwriteMode.yaml)
-                    Text("JavaScript (Advanced)").tag(OverwriteMode.javascript)
-                }
-                .fixedSize()
-                Spacer()
-                Button {
-                    shows_help = true
-                } label: {
-                    Image(systemName: "questionmark.circle")
-                }
-                .accessibilityLabel("YAML overlay syntax help")
-                .help("YAML overlay syntax")
-            }
-            Group {
-                if is_yaml {
-                    Text("Clashy applies YAML changes before Clash core overrides. Leave the editor blank to skip the overlay.")
-                } else {
-                    Text("Define `overwrite(upstream)` to return a new configuration. The upstream object is read-only. Clash core overrides apply after the script.")
-                }
-            }
-            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextEditor(text: source)
-                .id(overwrite.wrappedValue.mode)
-                .font(.system(size: 12, design: .monospaced))
-                .autocorrectionDisabled()
-                .padding(7)
-                .background(.background, in: RoundedRectangle(cornerRadius: 9))
-                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)) }
-                .accessibilityLabel(is_yaml ? "YAML overlay source" : "JavaScript overwrite source")
-            HStack {
-                Button("Insert Example") {
-                    source.wrappedValue = is_yaml ? Configuration.example_overlay : Configuration.example_script
-                }
-                Spacer()
-                if applying { ProgressView().controlSize(.small) }
-                Button("Revert Edits") { draft = nil }.disabled(!has_changes)
-                Button("Apply") {
-                    guard !applying else { return }
-                    applying = true
-                    let changes = overwrite.wrappedValue
-                    Task {
-                        defer { applying = false }
-                        if await model.save_overwrite(changes), draft == changes { draft = nil }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!has_changes)
-            }
-        }
-        .padding(16)
-        .disabled(!model.storage_available)
-        .sheet(isPresented: $shows_help) { YAMLOverlayHelp() }
-    }
-}
-
-private struct YAMLOverlayHelp: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("YAML Overlay Syntax").font(.title2.weight(.semibold))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Clashy applies the overlay to the latest subscription, then applies your Clash core overrides. You can include any of these operations. They run in the order shown.")
-                    Text("**merge** updates nested mappings. Scalars, lists, and nulls replace the values at their keys.")
-                    Text("**prepend** and **append** map configuration paths to lists. They insert items in the order you write them and create lists at missing paths.")
-                    Text("**remove** takes a list of paths to delete. Missing fields are ignored.")
-                    Text("Paths start with `/` and follow mapping keys, as in `/dns/nameserver`. Use `~1` for a slash inside a key and `~0` for a tilde.")
-                    Text(verbatim: Configuration.example_overlay)
-                        .font(.system(.body, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            Button("Done") { dismiss() }
-                .keyboardShortcut(.defaultAction)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .padding(20)
-        .frame(width: 510, height: 420)
     }
 }

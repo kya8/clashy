@@ -4,7 +4,7 @@ import Observation
 import ServiceManagement
 
 enum WorkspaceSection: String, CaseIterable, Codable, Identifiable {
-    case overview, proxies, subscriptions, clash, rules, connections, logs
+    case overview, proxies, subscriptions, overwrites, clash, rules, connections, logs
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -13,6 +13,7 @@ enum WorkspaceSection: String, CaseIterable, Codable, Identifiable {
         case .overview: "square.grid.2x2"
         case .proxies: "arrow.triangle.branch"
         case .subscriptions: "tray"
+        case .overwrites: "curlybraces"
         case .clash: "slider.horizontal.3"
         case .rules: "list.bullet.rectangle"
         case .connections: "point.3.connected.trianglepath.dotted"
@@ -255,31 +256,53 @@ final class AppModel {
     }
 
     func save_overwrite(_ overwrite: ConfigOverwrite) async -> Bool {
-        await perform("Couldn’t apply the configuration overwrite") {
+        await perform("Couldn’t save the overwrite") {
             var candidate = saved
-            candidate.settings.overwrite = overwrite
+            try candidate.save_overwrite(overwrite)
+            try await apply_overwrite_changes(candidate)
+        }
+    }
+
+    func delete_overwrite(_ id: UUID) async {
+        await perform("Couldn’t remove the overwrite") {
+            var candidate = saved
+            candidate.delete_overwrite(id)
+            try await apply_overwrite_changes(candidate)
+        }
+    }
+
+    private func apply_overwrite_changes(_ candidate: SavedState) async throws {
+        // Avoid reloading the core for changes that only affect other subscriptions.
+        if candidate.active_overwrites == saved.active_overwrites {
+            try commit(candidate)
+        } else {
             try await apply(candidate)
         }
     }
 
-    func save_subscription(id: UUID?, name: String, link: String, refresh_interval_hours: Int = 0) async -> Bool {
+    func save_subscription(id: UUID?, name: String, link: String, refresh_interval_hours: Int,
+                           overwrites: Set<UUID>) async -> Bool {
         await perform("Couldn’t save the subscription") {
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw ClashyError("Enter a name for the subscription.") }
             guard refresh_interval_hours >= 0 else { throw ClashyError("Enter a nonnegative refresh interval.") }
+            guard overwrites.isSubset(of: saved.assignable_overwrite_ids) else {
+                throw ClashyError("Choose only overwrites that exist and aren’t global.")
+            }
             let url = try SubscriptionDownload.url(from: link)
             let old = saved.subscriptions.first(where: { $0.id == id })
             if var edited = old, edited.url == url {
                 edited.name = name
                 edited.refresh_interval_hours = refresh_interval_hours
+                edited.overwrites = overwrites
                 var candidate = saved
                 candidate.subscriptions = candidate.subscriptions.map { $0.id == id ? edited : $0 }
-                try commit(candidate)
+                try await apply_overwrite_changes(candidate)
                 return
             }
             let yaml = try await SubscriptionDownload.fetch(url)
             let updated = Subscription(id: old?.id ?? UUID(), name: name, url: url,
-                                       refresh_interval_hours: refresh_interval_hours)
+                                       refresh_interval_hours: refresh_interval_hours, overwrites: overwrites)
             try await install_subscription(updated, yaml: yaml, replacing: old)
         }
     }
@@ -515,9 +538,6 @@ final class AppModel {
         next.settings = saved.settings
         next.settings.overrides = candidate.settings.overrides
         next.settings.system_proxy_bypasses = candidate.settings.system_proxy_bypasses
-        if next.settings.overwrite != candidate.settings.overwrite {
-            next.settings.overwrite = candidate.settings.overwrite
-        }
         try commit(next)
     }
 
@@ -552,9 +572,7 @@ final class AppModel {
         } else {
             raw = #"rules: ["MATCH,DIRECT"]"#
         }
-        let overwrite = proposed.settings.overwrite
-        let request = ConfigRequest(upstream: raw, script: overwrite.mode == .javascript ? overwrite.script : "",
-                                    overlay: overwrite.mode == .yaml ? overwrite.overlay : nil,
+        let request = ConfigRequest(upstream: raw, overwrites: proposed.active_overwrites,
                                     overrides: proposed.settings.overrides, controller_port: port, secret: secret)
         return try await CoreProcess.compile(request, using: files)
     }

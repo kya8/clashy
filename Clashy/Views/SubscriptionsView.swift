@@ -125,6 +125,7 @@ struct SubscriptionEditor: View {
         var name = ""
         var link = ""
         var interval = "0"
+        var overwrites = Set<UUID>()
 
         var refresh_interval_hours: Int? {
             guard let hours = Int(interval.trimmingCharacters(in: .whitespaces)), hours >= 0 else { return nil }
@@ -138,6 +139,7 @@ struct SubscriptionEditor: View {
             name = subscription.name
             link = subscription.url.absoluteString
             interval = String(subscription.refresh_interval_hours ?? 0)
+            overwrites = subscription.overwrites
         }
     }
 
@@ -167,6 +169,8 @@ struct SubscriptionEditor: View {
                 }
             }
             .allowsHitTesting(!model.is_busy)
+            SubscriptionOverwrites(overwrites: model.saved.overwrites, selected: $draft.overwrites)
+                .disabled(model.is_busy)
             HStack {
                 Spacer()
                 if model.is_busy { ProgressView().controlSize(.small) }
@@ -175,7 +179,8 @@ struct SubscriptionEditor: View {
                     guard let hours = draft.refresh_interval_hours else { return }
                     Task {
                         if await model.save_subscription(id: draft.subscription_id, name: draft.name,
-                                                         link: draft.link, refresh_interval_hours: hours) {
+                                                         link: draft.link, refresh_interval_hours: hours,
+                                                         overwrites: draft.overwrites) {
                             dismiss()
                         }
                     }
@@ -189,6 +194,7 @@ struct SubscriptionEditor: View {
         }
         .padding(22)
         .frame(width: 470)
+        .fixedSize(horizontal: false, vertical: true)
         .interactiveDismissDisabled(model.is_busy)
     }
 
@@ -199,5 +205,61 @@ struct SubscriptionEditor: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         draft.link = url.absoluteString
         if draft.name.isEmpty { draft.name = url.deletingPathExtension().lastPathComponent }
+    }
+}
+
+private struct SubscriptionOverwrites: View {
+    let overwrites: [ConfigOverwrite]
+    @Binding var selected: Set<UUID>
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            if overwrites.isEmpty {
+                Text("Add an overwrite on the Overwrites page to use it here.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 9) {
+                    List(overwrites) { item in
+                        HStack {
+                            if item.is_global {
+                                Toggle(item.name, isOn: .constant(true)).labelsHidden().disabled(true)
+                                Text(item.name).accessibilityHidden(true)
+                                Spacer()
+                                GlobalOverwriteLabel()
+                            } else {
+                                Toggle(item.name, isOn: Binding(
+                                    get: { selected.contains(item.id) },
+                                    set: { enabled in
+                                        if enabled { selected.insert(item.id) }
+                                        else { selected.remove(item.id) }
+                                    }
+                                ))
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                        .lineLimit(1)
+                        .frame(height: 28)
+                        .help(item.name)
+                    }
+                    .listStyle(.plain)
+                    .frame(height: CGFloat(min(overwrites.count, 6) * 36))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.12)) }
+                    Text("Applied in name order. Global overwrites are always included.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.top, 6)
+            }
+        } label: {
+            HStack {
+                Text("Overwrites").font(.headline)
+                Spacer()
+                let count = overwrites.count { $0.is_global || selected.contains($0.id) }
+                Text("\(count) applied").font(.subheadline).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { expanded.toggle() }
+        }
     }
 }

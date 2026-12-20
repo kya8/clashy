@@ -30,12 +30,16 @@ struct SidebarLayout: Codable, Equatable {
 
 enum OverwriteMode: String, Codable {
     case yaml, javascript
+
+    var title: String { self == .yaml ? "YAML Overlay" : "JavaScript" }
 }
 
-struct ConfigOverwrite: Equatable {
-    var mode: OverwriteMode
-    var overlay: String
-    var script: String
+struct ConfigOverwrite: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name = ""
+    var is_global = false
+    var mode = OverwriteMode.yaml
+    var source = ""
 }
 
 struct Preferences: Codable, Equatable {
@@ -61,22 +65,6 @@ struct Preferences: Codable, Equatable {
     var system_proxy_bypasses: [String]?
     var bypasses: [String] { system_proxy_bypasses ?? ProxyBypasses.defaults }
     var overrides = CoreOverrides()
-    private var overwrite_script = ""
-    private var overwrite_overlay: String?
-    private var overwrite_mode: OverwriteMode?
-
-    var overwrite: ConfigOverwrite {
-        get {
-            let mode = overwrite_mode ?? (overwrite_script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? OverwriteMode.yaml : .javascript)
-            return ConfigOverwrite(mode: mode, overlay: overwrite_overlay ?? "", script: overwrite_script)
-        }
-        set {
-            overwrite_mode = newValue.mode
-            overwrite_overlay = newValue.overlay
-            overwrite_script = newValue.script
-        }
-    }
 }
 
 struct Subscription: Codable, Identifiable, Equatable {
@@ -87,10 +75,24 @@ struct Subscription: Codable, Identifiable, Equatable {
     var updated_at = Date.now
     // Subscriptions saved before auto-refresh have no interval.
     var refresh_interval_hours: Int?
+    var overwrites: Set<UUID> = []
 
     func next_refresh(after_failure failure: Date?) -> Date? {
         guard let hours = refresh_interval_hours, hours > 0 else { return nil }
         return (failure ?? updated_at).addingTimeInterval(TimeInterval(hours) * 3600)
+    }
+}
+
+extension Subscription {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        url = try values.decode(URL.self, forKey: .url)
+        revision = try values.decode(UUID.self, forKey: .revision)
+        updated_at = try values.decode(Date.self, forKey: .updated_at)
+        refresh_interval_hours = try values.decodeIfPresent(Int.self, forKey: .refresh_interval_hours)
+        overwrites = try values.decodeIfPresent(Set<UUID>.self, forKey: .overwrites) ?? []
     }
 }
 
@@ -99,6 +101,67 @@ struct SavedState: Codable {
     var subscriptions: [Subscription] = []
     var active_id: UUID?
     var active: Subscription? { subscriptions.first { $0.id == active_id } }
+    private(set) var overwrites: [ConfigOverwrite] = []
+
+    var assignable_overwrite_ids: Set<UUID> {
+        Set(overwrites.lazy.filter { !$0.is_global }.map(\.id))
+    }
+
+    var active_overwrites: [ConfigOverwrite] {
+        guard let active else { return [] }
+        return overwrites.filter { $0.is_global || active.overwrites.contains($0.id) }
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        settings = try values.decode(Preferences.self, forKey: .settings)
+        subscriptions = try values.decode([Subscription].self, forKey: .subscriptions)
+        active_id = try values.decodeIfPresent(UUID.self, forKey: .active_id)
+        if let stored = try values.decodeIfPresent([ConfigOverwrite].self, forKey: .overwrites) {
+            overwrites = stored.sorted { $0.name < $1.name }
+            let assignable = assignable_overwrite_ids
+            for index in subscriptions.indices {
+                subscriptions[index].overwrites.formIntersection(assignable)
+            }
+        } else {
+            // The old editor kept both buffers but only ran the selected format.
+            enum Legacy: CodingKey { case overwrite_mode, overwrite_script, overwrite_overlay }
+            let legacy = try values.nestedContainer(keyedBy: Legacy.self, forKey: .settings)
+            let script = try legacy.decodeIfPresent(String.self, forKey: .overwrite_script) ?? ""
+            let yaml = try legacy.decodeIfPresent(String.self, forKey: .overwrite_overlay) ?? ""
+            let mode = try legacy.decodeIfPresent(OverwriteMode.self, forKey: .overwrite_mode)
+                ?? (script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .yaml : .javascript)
+            for (format, source) in [(OverwriteMode.yaml, yaml), (.javascript, script)] {
+                guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                let name = format == mode ? "Default" : "Previous \(format.title)"
+                try save_overwrite(ConfigOverwrite(name: name, is_global: format == mode, mode: format, source: source))
+            }
+        }
+    }
+
+    mutating func save_overwrite(_ overwrite: ConfigOverwrite) throws {
+        var edited = overwrite
+        edited.name = edited.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !edited.name.isEmpty else { throw ClashyError("Enter a name for the overwrite.") }
+        guard !overwrites.contains(where: { $0.id != edited.id && $0.name == edited.name }) else {
+            throw ClashyError("An overwrite named “\(edited.name)” already exists.")
+        }
+        overwrites.removeAll { $0.id == edited.id }
+        overwrites.append(edited)
+        overwrites.sort { $0.name < $1.name }
+        if edited.is_global { unassign(edited.id) }
+    }
+
+    mutating func delete_overwrite(_ id: UUID) {
+        overwrites.removeAll { $0.id == id }
+        unassign(id)
+    }
+
+    private mutating func unassign(_ id: UUID) {
+        for index in subscriptions.indices { subscriptions[index].overwrites.remove(id) }
+    }
 }
 
 struct AppFiles: Sendable {

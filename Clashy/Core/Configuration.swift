@@ -44,8 +44,7 @@ struct CoreOverrides: Codable, Equatable {
 
 struct ConfigRequest: Codable {
     var upstream: String
-    var script: String
-    var overlay: String? = nil
+    var overwrites: [ConfigOverwrite]
     var overrides: CoreOverrides
     var controller_port: UInt16
     var secret: String
@@ -98,15 +97,24 @@ enum Configuration {
     static func compile(_ request: ConfigRequest) throws -> String {
         try request.overrides.validate()
         var parser = try YAMLReader(request.upstream)
-        var document = try parser.read()
-        if request.overlay == nil, !request.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            document = try overwrite(document, with: request.script)
-        }
-        guard case .mapping(var root) = document else {
+        guard case .mapping(var root) = try parser.read() else {
             throw ClashyError("The configuration must be a YAML mapping.")
         }
-        if let overlay = request.overlay {
-            try YAMLOverlay.apply(overlay, to: &root)
+        for item in request.overwrites {
+            do {
+                switch item.mode {
+                case .yaml:
+                    try YAMLOverlay.apply(item.source, to: &root)
+                case .javascript:
+                    guard !item.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                    guard let updated = try overwrite(.mapping(root), with: item.source).mapping else {
+                        throw ClashyError("The configuration must be a YAML mapping.")
+                    }
+                    root = updated
+                }
+            } catch {
+                throw ClashyError("Stopped at overwrite “\(item.name)”. \(error.localizedDescription)")
+            }
         }
 
         let settings = request.overrides

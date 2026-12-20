@@ -93,6 +93,7 @@ struct WorkspaceView: View {
                 case .overview: OverviewView()
                 case .proxies: ProxiesView()
                 case .subscriptions: SubscriptionsView()
+                case .overwrites: OverwritesView()
                 case .clash: CoreSettingsView(edits: $core_edits)
                 case .rules: RulesView()
                 case .connections: ConnectionsView()
