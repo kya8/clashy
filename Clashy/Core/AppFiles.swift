@@ -6,6 +6,28 @@ enum Appearance: String, CaseIterable, Codable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
+struct SidebarLayout: Codable, Equatable {
+    var order = WorkspaceSection.allCases
+    var hidden = Set<WorkspaceSection>()
+    var visible: [WorkspaceSection] { order.filter { !hidden.contains($0) } }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let values = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        func sections(_ key: CodingKeys) -> [WorkspaceSection] {
+            let names = (try? values.decode([String].self, forKey: key)) ?? []
+            return names.compactMap(WorkspaceSection.init(rawValue:))
+        }
+
+        // Keep the saved order of known sections and append any new ones.
+        var seen = Set<WorkspaceSection>()
+        order = (sections(.order) + WorkspaceSection.allCases).filter { seen.insert($0).inserted }
+        hidden = Set(sections(.hidden))
+        if hidden.count == order.count { hidden.removeAll() }
+    }
+}
+
 enum OverwriteMode: String, Codable {
     case yaml, javascript
 }
@@ -23,6 +45,11 @@ struct Preferences: Codable, Equatable {
     var icon: AppIcon {
         get { app_icon ?? .summit }
         set { app_icon = newValue }
+    }
+    private var sidebar_layout: SidebarLayout?
+    var sidebar: SidebarLayout {
+        get { sidebar_layout ?? SidebarLayout() }
+        set { sidebar_layout = newValue == SidebarLayout() ? nil : newValue }
     }
     var show_menu_bar = true
     var close_to_menu_bar: Bool?

@@ -13,12 +13,13 @@ struct SettingsView: View {
                 .tabItem { Label("Overwrite", systemImage: "curlybraces") }
         }
         .padding(14)
-        .frame(width: 580, height: 490)
+        .frame(width: 580, height: 535)
     }
 }
 
 private struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
+    @State private var shows_sidebar_editor = false
 
     var body: some View {
         Form {
@@ -43,6 +44,9 @@ private struct GeneralSettings: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                LabeledContent("Sidebar sections") {
+                    Button("Customize…") { shows_sidebar_editor = true }
+                }
                 Toggle("Show menu bar icon", isOn: preference(\.show_menu_bar))
                 Toggle("Close to menu bar", isOn: Binding(
                     get: { model.settings.close_to_menu_bar ?? false },
@@ -66,6 +70,7 @@ private struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .disabled(!model.storage_available)
+        .sheet(isPresented: $shows_sidebar_editor) { SidebarEditor(sidebar: preference(\.sidebar)) }
     }
 
     private func preference<T>(_ key: WritableKeyPath<Preferences, T>) -> Binding<T> {
@@ -73,6 +78,69 @@ private struct GeneralSettings: View {
             get: { model.settings[keyPath: key] },
             set: { value in model.change_preferences { $0[keyPath: key] = value } }
         )
+    }
+}
+
+private struct SidebarEditor: View {
+    @Binding var sidebar: SidebarLayout
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Sidebar Sections").font(.title2.weight(.semibold))
+                Text("Select the sections to show. Drag rows to reorder them.")
+                    .foregroundStyle(.secondary)
+            }
+            List {
+                ForEach(sidebar.order) { section in
+                    row(section)
+                }
+                .onMove { sidebar.order.move(fromOffsets: $0, toOffset: $1) }
+            }
+            .listStyle(.plain)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.1)) }
+
+            HStack {
+                Button("Restore Defaults") { sidebar = SidebarLayout() }
+                    .disabled(sidebar == SidebarLayout())
+                Spacer()
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 404, height: 406)
+    }
+
+    private func row(_ section: WorkspaceSection) -> some View {
+        let visible = !sidebar.hidden.contains(section)
+        let last_visible = visible && sidebar.hidden.count == sidebar.order.count - 1
+        return HStack(spacing: 10) {
+            Toggle(section.title, isOn: Binding(
+                get: { !sidebar.hidden.contains(section) },
+                set: { show in
+                    if show { sidebar.hidden.remove(section) }
+                    else { sidebar.hidden.insert(section) }
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(.checkbox)
+            .disabled(last_visible)
+            .help(last_visible ? "Keep at least one section visible" : "Show or hide \(section.title) in the sidebar")
+            Image(systemName: section.symbol)
+                .frame(width: 20)
+                .foregroundStyle(visible ? Color.accentColor : .secondary)
+            Text(section.title).foregroundStyle(visible ? .primary : .secondary)
+            Spacer()
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .frame(height: 30)
+        .contentShape(Rectangle())
     }
 }
 

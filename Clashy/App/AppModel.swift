@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import ServiceManagement
 
-enum WorkspaceSection: String, CaseIterable, Identifiable {
+enum WorkspaceSection: String, CaseIterable, Codable, Identifiable {
     case overview, proxies, subscriptions, clash, rules, connections, logs
 
     var id: Self { self }
@@ -105,6 +105,7 @@ final class AppModel {
         do {
             try files.prepare()
             saved = try files.read_state()
+            selection = settings.sidebar.visible.first ?? .overview
             files.sync_dock_icon(saved.settings.icon)
             storage_available = true
         } catch {
@@ -491,6 +492,10 @@ final class AppModel {
         try files.save_state(proposed)
         if proposed.settings.icon != saved.settings.icon {
             files.sync_dock_icon(proposed.settings.icon)
+        }
+        let sidebar = proposed.settings.sidebar
+        if sidebar.hidden.contains(selection), !settings.sidebar.hidden.contains(selection) {
+            selection = sidebar.visible.first ?? .overview
         }
         let subscriptions_changed = saved.subscriptions != proposed.subscriptions
         saved = proposed

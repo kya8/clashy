@@ -35,11 +35,12 @@ struct WorkspaceView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 16)
 
+                let sections = model.settings.sidebar.visible
                 List(selection: Binding<WorkspaceSection?>(
-                    get: { model.selection },
+                    get: { sections.contains(model.selection) ? model.selection : nil },
                     set: { if let selection = $0 { model.selection = selection } }
                 )) {
-                    ForEach(WorkspaceSection.allCases) { section in
+                    ForEach(sections) { section in
                         Label(section.title, systemImage: section.symbol)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -53,6 +54,8 @@ struct WorkspaceView: View {
                     }
                 }
                 .listStyle(.sidebar)
+                // Moving and restoring rows together can reenter the table's selection delegate.
+                .id(sections)
                 .focused($sidebar_focused)
 
                 VStack(alignment: .leading, spacing: 12) {
