@@ -146,9 +146,7 @@ private struct OverwriteEditor: View {
                 Text("Define `overwrite(upstream)` to return a new configuration. The input is read-only.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            TextEditor(text: $draft.source)
-                .font(.system(size: 12, design: .monospaced))
-                .autocorrectionDisabled()
+            OverwriteSourceEditor(source: $draft.source, mode: draft.mode)
                 .padding(9)
                 .background(.background, in: RoundedRectangle(cornerRadius: 9))
                 .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)) }
@@ -171,7 +169,9 @@ private struct OverwriteEditor: View {
             }
         }
         .padding(22)
-        .frame(width: 495, height: 465)
+        .frame(minWidth: 495, idealWidth: 680, maxWidth: .infinity,
+               minHeight: 420, idealHeight: 520, maxHeight: .infinity)
+        .presentationSizing(.fitted)
         .disabled(model.is_busy)
         .interactiveDismissDisabled(model.is_busy)
         .sheet(isPresented: $shows_help) { YAMLOverlayHelp() }
