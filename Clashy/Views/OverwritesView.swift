@@ -152,9 +152,14 @@ private struct OverwriteEditor: View {
                 .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)) }
                 .accessibilityLabel(is_yaml ? "YAML overlay source" : "JavaScript overwrite source")
             HStack {
-                Button("Insert Example") {
-                    draft.source = is_yaml ? Configuration.example_overlay : Configuration.example_script
+                Menu("Insert Example") {
+                    let examples = is_yaml ? Configuration.example_overlays : Configuration.example_scripts
+                    ForEach(examples, id: \.title) { example in
+                        Button(example.title) { draft.source = example.source }
+                    }
                 }
+                .fixedSize()
+                .help("Replace the editor contents with an example.")
                 Spacer()
                 if model.is_busy { ProgressView().controlSize(.small) }
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -191,7 +196,7 @@ private struct YAMLOverlayHelp: View {
                     Text("**prepend** and **append** map configuration paths to lists. They insert items in the order you write them and create lists at missing paths.")
                     Text("**remove** takes a list of paths to delete. Missing fields are ignored.")
                     Text("Paths start with `/` and follow mapping keys, as in `/dns/nameserver`. Use `~1` for a slash inside a key and `~0` for a tilde.")
-                    Text(verbatim: Configuration.example_overlay)
+                    Text(verbatim: Configuration.overlay_guide)
                         .font(.system(.body, design: .monospaced))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

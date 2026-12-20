@@ -51,7 +51,7 @@ struct ConfigRequest: Codable {
 }
 
 enum Configuration {
-    static let example_overlay = """
+    static let overlay_guide = """
         # Keep the sections you need. Clashy runs them in this order.
 
         # Update individual keys while keeping the other subscription settings.
@@ -81,11 +81,49 @@ enum Configuration {
           # - /rule-providers/corp~1legacy~0old
         """
 
-    static let example_script = """
-        function overwrite(upstream) {
-          return { ...upstream };
-        }
-        """
+    static let example_overlays: [(title: String, source: String)] = [
+        ("All Overlay Operations", overlay_guide),
+        ("Route a Domain Directly", """
+            prepend:
+              /rules:
+                - DOMAIN-SUFFIX,example.org,DIRECT
+            """),
+        ("Replace DNS Nameservers", """
+            merge:
+              dns:
+                nameserver:
+                  - 1.1.1.1
+                  - 9.9.9.9
+            """),
+    ]
+
+    static let example_scripts: [(title: String, source: String)] = [
+        ("Starter Function", """
+            function overwrite(upstream) {
+              return { ...upstream };
+            }
+            """),
+        ("Set Proxy Group Test URL", """
+            function overwrite(upstream) {
+              const groups = upstream["proxy-groups"];
+              if (!Array.isArray(groups)) return { ...upstream };
+
+              return {
+                ...upstream,
+                "proxy-groups": groups.map(group => ({
+                  ...group,
+                  url: "http://cp.cloudflare.com/generate_204",
+                })),
+              };
+            }
+            """),
+        ("Remove Duplicate Rules", """
+            function overwrite(upstream) {
+              if (!Array.isArray(upstream.rules)) return { ...upstream };
+              return { ...upstream, rules: [...new Set(upstream.rules)] };
+            }
+            """),
+    ]
 
     static func validate_yaml(_ yaml: String) throws {
         var parser = try YAMLReader(yaml)
