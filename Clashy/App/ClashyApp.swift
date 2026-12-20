@@ -21,6 +21,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // As of macOS 27.3, a late mouse entry after menu dismissal could leave
+        // AppKit tracking background mouse movement for the entire app.
+        // Workaround this bug by discarding mouse-entry events for windows
+        // that are hidden and at the popup-menu window level.
+        _ = NSEvent.addLocalMonitorForEvents(matching: .mouseEntered) { event in
+            if let window = event.window, !window.isVisible, window.level == .popUpMenu {
+                return nil
+            }
+            return event
+        }
+
         NotificationCenter.default.addObserver(self, selector: #selector(window_will_close),
                                                name: NSWindow.willCloseNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(window_became_key),
