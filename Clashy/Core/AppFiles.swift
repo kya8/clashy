@@ -37,9 +37,26 @@ enum OverwriteMode: String, Codable {
 struct ConfigOverwrite: Codable, Identifiable, Equatable {
     var id = UUID()
     var name = ""
+    var priority: UInt = 0
     var is_global = false
     var mode = OverwriteMode.yaml
     var source = ""
+
+    static func runs_before(_ lhs: Self, _ rhs: Self) -> Bool {
+        lhs.priority == rhs.priority ? lhs.name < rhs.name : lhs.priority > rhs.priority
+    }
+}
+
+extension ConfigOverwrite {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        priority = try values.decodeIfPresent(UInt.self, forKey: .priority) ?? 0
+        is_global = try values.decode(Bool.self, forKey: .is_global)
+        mode = try values.decode(OverwriteMode.self, forKey: .mode)
+        source = try values.decode(String.self, forKey: .source)
+    }
 }
 
 struct Preferences: Codable, Equatable {
@@ -120,7 +137,7 @@ struct SavedState: Codable {
         subscriptions = try values.decode([Subscription].self, forKey: .subscriptions)
         active_id = try values.decodeIfPresent(UUID.self, forKey: .active_id)
         if let stored = try values.decodeIfPresent([ConfigOverwrite].self, forKey: .overwrites) {
-            overwrites = stored.sorted { $0.name < $1.name }
+            overwrites = stored.sorted(by: ConfigOverwrite.runs_before)
             let assignable = assignable_overwrite_ids
             for index in subscriptions.indices {
                 subscriptions[index].overwrites.formIntersection(assignable)
@@ -150,7 +167,7 @@ struct SavedState: Codable {
         }
         overwrites.removeAll { $0.id == edited.id }
         overwrites.append(edited)
-        overwrites.sort { $0.name < $1.name }
+        overwrites.sort(by: ConfigOverwrite.runs_before)
         if edited.is_global { unassign(edited.id) }
     }
 

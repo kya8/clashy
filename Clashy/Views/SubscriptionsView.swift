@@ -240,13 +240,13 @@ private struct SubscriptionOverwrites: View {
                         .toggleStyle(.checkbox)
                         .lineLimit(1)
                         .frame(height: 28)
-                        .help(item.name)
+                        .help("\(item.name) · Priority \(item.priority)")
                     }
                     .listStyle(.plain)
                     .frame(height: CGFloat(min(overwrites.count, 6) * 36))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.12)) }
-                    Text("Applied in name order. Global overwrites are always included.")
+                    Text("Highest priority first, then by name. Global overwrites are always included.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.top, 6)

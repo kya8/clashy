@@ -8,7 +8,7 @@ struct OverwritesView: View {
     var body: some View {
         VStack(spacing: 0) {
             PageControls {
-                Text("Overwrites run in name order, regardless of scope.")
+                Text("Higher priorities run first. Ties are sorted by name.")
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Add Overwrite", systemImage: "plus") { editor = ConfigOverwrite() }
@@ -56,14 +56,16 @@ struct OverwritesView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(overwrite.name).font(.system(size: 15, weight: .medium))
                         .lineLimit(1).help(overwrite.name)
-                    Text(overwrite.mode.title).font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(overwrite.mode.title) · Priority \(overwrite.priority)")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
                 scope(overwrite).frame(width: 120, alignment: .leading)
                 Button("Edit…") { editor = overwrite }.fixedSize()
                 Menu {
                     Button("Duplicate…") {
-                        editor = ConfigOverwrite(name: "\(overwrite.name) copy", mode: overwrite.mode, source: overwrite.source)
+                        editor = ConfigOverwrite(name: "\(overwrite.name) copy", priority: overwrite.priority,
+                                                 mode: overwrite.mode, source: overwrite.source)
                     }
                     Button("Remove…", role: .destructive) { removing = overwrite }
                 } label: {
@@ -112,17 +114,29 @@ struct GlobalOverwriteLabel: View {
 private struct OverwriteEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State var draft: ConfigOverwrite
+    @State private var draft: ConfigOverwrite
+    @State private var priority: String
     @State private var shows_help = false
+
+    init(draft: ConfigOverwrite) {
+        _draft = State(initialValue: draft)
+        _priority = State(initialValue: String(draft.priority))
+    }
 
     var body: some View {
         let original = model.saved.overwrites.first { $0.id == draft.id }
         let is_yaml = draft.mode == .yaml
+        let number = UInt(priority)
         VStack(alignment: .leading, spacing: 18) {
             Text(original == nil ? "Add Overwrite" : "Edit Overwrite")
                 .font(.title2.weight(.semibold))
             Form {
                 TextField("Name", text: $draft.name)
+                LabeledContent("Priority") {
+                    TextField("Priority", text: $priority).labelsHidden().frame(width: 90)
+                    Text(number == nil ? "Enter a whole number ≥ 0" : "Higher priorities run first")
+                        .foregroundStyle(number == nil ? Color.red : .secondary)
+                }
                 HStack {
                     Picker("Format", selection: $draft.mode) {
                         Text(OverwriteMode.yaml.title).tag(OverwriteMode.yaml)
@@ -164,13 +178,16 @@ private struct OverwriteEditor: View {
                 if model.is_busy { ProgressView().controlSize(.small) }
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(original == nil ? "Add" : "Save") {
+                    guard let number else { return }
+                    draft.priority = number
                     Task {
                         if await model.save_overwrite(draft) { dismiss() }
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft == original)
+                .disabled(number == nil || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          (draft == original && number == draft.priority))
             }
         }
         .padding(22)
@@ -191,7 +208,7 @@ private struct YAMLOverlayHelp: View {
             Text("YAML Overlay Syntax").font(.title2.weight(.semibold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Clashy runs overwrites in name order, then applies your Clash core overrides. Each YAML overlay runs these operations in the order shown.")
+                    Text("Clashy runs higher priorities first, sorting ties by name, then applies your Clash core overrides. Each YAML overlay runs these operations in the order shown.")
                     Text("**merge** updates nested mappings. Scalars, lists, and nulls replace the values at their keys.")
                     Text("**prepend** and **append** map configuration paths to lists. They insert items in the order you write them and create lists at missing paths.")
                     Text("**remove** takes a list of paths to delete. Missing fields are ignored.")
