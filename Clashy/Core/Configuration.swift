@@ -2,7 +2,7 @@ import CYAML
 import Foundation
 import JavaScriptCore
 
-enum RoutingMode: String, CaseIterable, Codable, Identifiable {
+enum RoutingMode: String, CaseIterable, Codable, Identifiable, Sendable {
     case rule, global, direct
     var id: Self { self }
     var title: String { rawValue.capitalized }

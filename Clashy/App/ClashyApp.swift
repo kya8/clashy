@@ -1,4 +1,5 @@
 import AppKit
+import AppIntents
 import SwiftUI
 import UserNotifications
 
@@ -43,10 +44,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         update_workspace_visibility(notification)
         Task { await present_notices() }
         Task { await menu_bar.observe_status() }
-        Task {
+        let startup = Task {
             await offer_helper_update()
             await model.launch()
+            return model
         }
+        // A shortcut can launch Clashy while the core is still starting.
+        AppDependencyManager.shared.add(dependency: { await startup.value })
     }
 
     private func offer_helper_update() async {

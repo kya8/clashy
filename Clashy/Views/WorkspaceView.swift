@@ -101,6 +101,9 @@ struct WorkspaceView: View {
                 }
             }
             .allowsHitTesting(content_section == section)
+            .onChange(of: model.settings.overrides.mode) {
+                core_edits?.overrides.mode = model.settings.overrides.mode
+            }
             .task(id: requested) {
                 guard let requested, content_section != requested else { return }
                 // Present the window, selection and title before building a new page.
@@ -171,9 +174,7 @@ struct WorkspaceView: View {
                 Task {
                     var overrides = model.settings.overrides
                     overrides.mode = mode
-                    if await model.save_overrides(overrides) {
-                        core_edits?.overrides.mode = mode
-                    }
+                    _ = await model.save_overrides(overrides)
                 }
             }
         )

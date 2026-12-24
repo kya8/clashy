@@ -140,11 +140,23 @@ final class AppModel {
 
     func toggle_system_proxy() async {
         await perform("Couldn’t change the system proxy") {
-            if system_proxy_on {
-                try await restore_system_proxy()
-            } else if let status, has_live_core {
-                try await enable_system_proxy(status)
+            try await change_system_proxy(!system_proxy_on)
+        }
+    }
+
+    func set_system_proxy(_ enabled: Bool) async throws {
+        try await run_exclusively { try await change_system_proxy(enabled) }
+    }
+
+    private func change_system_proxy(_ enabled: Bool) async throws {
+        guard enabled != system_proxy_on else { return }
+        if enabled {
+            guard let status, has_live_core else {
+                throw ClashyError("Start the Clash core before enabling the system proxy.")
             }
+            try await enable_system_proxy(status)
+        } else {
+            try await restore_system_proxy()
         }
     }
 
@@ -225,12 +237,24 @@ final class AppModel {
 
     func save_overrides(_ overrides: CoreOverrides) async -> Bool {
         await perform("Couldn’t apply Clash settings") {
-            var mode_only = settings.overrides
-            mode_only.mode = overrides.mode
-            var candidate = saved
-            candidate.settings.overrides = overrides
-            try await apply(candidate, mode_change: overrides == mode_only ? overrides.mode : nil)
+            try await apply_overrides(overrides)
         }
+    }
+
+    func set_routing_mode(_ mode: RoutingMode) async throws {
+        try await run_exclusively {
+            var overrides = settings.overrides
+            overrides.mode = mode
+            try await apply_overrides(overrides)
+        }
+    }
+
+    private func apply_overrides(_ overrides: CoreOverrides) async throws {
+        var mode_only = settings.overrides
+        mode_only.mode = overrides.mode
+        var candidate = saved
+        candidate.settings.overrides = overrides
+        try await apply(candidate, mode_change: overrides == mode_only ? overrides.mode : nil)
     }
 
     func save_proxy_bypasses(_ bypasses: [String]) async -> Bool {
@@ -909,13 +933,19 @@ final class AppModel {
         }
     }
 
+    private func run_exclusively(_ work: () async throws -> Void) async throws {
+        guard storage_available else { throw ClashyError("Clashy’s data is unavailable.") }
+        guard !is_busy, !shutting_down else { throw ClashyError("Clashy is busy. Try again in a moment.") }
+        is_busy = true
+        defer { is_busy = false }
+        try await work()
+    }
+
     @discardableResult
     private func perform(_ title: String, _ work: () async throws -> Void) async -> Bool {
         guard !is_busy, !shutting_down, storage_available else { return false }
-        is_busy = true
-        defer { is_busy = false }
         do {
-            try await work()
+            try await run_exclusively(work)
             return true
         } catch {
             present(title, error)
