@@ -178,6 +178,12 @@ enum Configuration {
             root["mixed-port"] = .plain("7890")
         }
 
+        // Mihomo's cache keys selections by group name across all subscriptions.
+        // Clashy restores each subscription's own choices through the controller.
+        var profile = root["profile"]?.mapping ?? [:]
+        profile["store-selected"] = .plain("false")
+        root["profile"] = .mapping(profile)
+
         root["external-controller"] = .string("127.0.0.1:\(request.controller_port)")
         root["secret"] = .string(request.secret)
         root["external-controller-cors"] = .mapping([

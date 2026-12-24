@@ -302,7 +302,8 @@ final class AppModel {
             }
             let yaml = try await SubscriptionDownload.fetch(url)
             let updated = Subscription(id: old?.id ?? UUID(), name: name, url: url,
-                                       refresh_interval_hours: refresh_interval_hours, overwrites: overwrites)
+                                       refresh_interval_hours: refresh_interval_hours, overwrites: overwrites,
+                                       proxy_selections: old?.proxy_selections ?? [:])
             try await install_subscription(updated, yaml: yaml, replacing: old)
         }
     }
@@ -394,13 +395,17 @@ final class AppModel {
     func choose_proxy(_ proxy: String, group: ProxyGroup) async {
         guard group.is_selector, group.now != proxy else { return }
         await perform("Couldn’t change the selected proxy") {
-            guard let runtime, has_live_core else { return }
+            guard let runtime, has_live_core,
+                  let active = saved.subscriptions.firstIndex(where: { $0.id == saved.active_id }) else { return }
             try await runtime.api.select(proxy, in: group.name)
             guard self.runtime?.process === runtime.process else { return }
             groups_revision += 1
             if let index = groups.firstIndex(where: { $0.id == group.id }) {
                 groups[index].now = proxy
             }
+            var candidate = saved
+            candidate.subscriptions[active].proxy_selections[group.name] = proxy
+            try commit(candidate)
         }
     }
 
@@ -482,14 +487,29 @@ final class AppModel {
         }
     }
 
-    func refresh_groups() async {
-        guard let runtime, has_live_core else { return }
+    func refresh_groups(restoring_selections: Bool = false) async {
+        guard let runtime, has_live_core, !is_busy || restoring_selections else { return }
         groups_revision += 1
         let revision = groups_revision
         do {
             let next = try await runtime.api.proxies()
+            var updated = next.groups
+            if restoring_selections, let choices = saved.active?.proxy_selections, !choices.isEmpty {
+                for index in updated.indices {
+                    let group = updated[index]
+                    guard group.is_selector, let target = choices[group.name],
+                          target != group.now, group.all.contains(target) else { continue }
+                    guard self.runtime?.process === runtime.process else { return }
+                    do {
+                        try await runtime.api.select(target, in: group.name)
+                        updated[index].now = target
+                    } catch {
+                        live_error = error.localizedDescription
+                    }
+                }
+            }
             guard !Task.isCancelled, self.runtime?.process === runtime.process, revision == groups_revision else { return }
-            if groups != next.groups { groups = next.groups }
+            if groups != updated { groups = updated }
             if proxy_targets != next.targets { proxy_targets = next.targets }
         } catch {
             if !Task.isCancelled, self.runtime?.process === runtime.process { live_error = error.localizedDescription }
@@ -621,7 +641,7 @@ final class AppModel {
             status = current
             if mode_change != nil { return }
             invalidate_rules()
-            await refresh_groups()
+            await refresh_groups(restoring_selections: true)
         } catch {
             guard self.runtime?.process === runtime.process else { throw error }
             do {
@@ -634,6 +654,7 @@ final class AppModel {
                 status = try await runtime.api.status()
                 invalidate_rules()
                 try Data(runtime.yaml.utf8).write(to: files.config, options: .atomic)
+                if mode_change == nil { await refresh_groups(restoring_selections: true) }
                 if did_touch_proxy, proxy_was_enabled, let status { try await enable_system_proxy(status) }
             } catch let rollback {
                 throw ClashyError("\(error.localizedDescription) Restoring the previous configuration also failed. \(rollback.localizedDescription)")
@@ -684,7 +705,7 @@ final class AppModel {
             active_name = saved.active?.name
             phase = .running
             update_live_monitoring()
-            await refresh_groups()
+            await refresh_groups(restoring_selections: true)
             if !shutting_down, settings.enable_proxy_on_start, runtime?.process === process {
                 do { try await enable_system_proxy(current) } catch { present("Couldn’t enable the system proxy", error) }
             }

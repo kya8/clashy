@@ -94,6 +94,7 @@ struct Subscription: Codable, Identifiable, Equatable {
     // Subscriptions saved before auto-refresh have no interval.
     var refresh_interval_hours: Int?
     var overwrites: Set<UUID> = []
+    var proxy_selections: [String: String] = [:]
 
     func next_refresh(after_failure failure: Date?) -> Date? {
         guard let hours = refresh_interval_hours, hours > 0 else { return nil }
@@ -111,6 +112,7 @@ extension Subscription {
         updated_at = try values.decode(Date.self, forKey: .updated_at)
         refresh_interval_hours = try values.decodeIfPresent(Int.self, forKey: .refresh_interval_hours)
         overwrites = try values.decodeIfPresent(Set<UUID>.self, forKey: .overwrites) ?? []
+        proxy_selections = try values.decodeIfPresent([String: String].self, forKey: .proxy_selections) ?? [:]
     }
 }
 
