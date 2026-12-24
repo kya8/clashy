@@ -59,12 +59,19 @@ extension ConfigOverwrite {
     }
 }
 
+private extension KeyedDecodingContainer {
+    // Treat retired icon names like a missing preference.
+    func decodeIfPresent(_ type: AppIcon.Type, forKey key: Key) -> AppIcon? {
+        try? decode(type, forKey: key)
+    }
+}
+
 struct Preferences: Codable, Equatable {
     var executable_path: String?
     var appearance: Appearance = .system
     private var app_icon: AppIcon?
     var icon: AppIcon {
-        get { app_icon ?? .summit }
+        get { app_icon ?? .default }
         set { app_icon = newValue }
     }
     private var sidebar_layout: SidebarLayout?

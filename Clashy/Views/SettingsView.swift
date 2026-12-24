@@ -30,8 +30,8 @@ private struct GeneralSettings: View {
                     Spacer()
                     Picker("App icon", selection: preference(\.icon)) {
                         ForEach(AppIcon.allCases) { icon in
-                            HStack(spacing: 8) {
-                                BrandMark(icon: icon, size: 30)
+                            HStack(spacing: 4) {
+                                BrandMark(icon: icon, size: 28)
                                 Text(icon.title)
                             }
                             .tag(icon)

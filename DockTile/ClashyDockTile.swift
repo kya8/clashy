@@ -22,8 +22,8 @@ final class ClashyDockTile: NSObject, @MainActor NSDockTilePlugIn {
 
     private func update_icon() {
         guard let tile else { return }
-        let icon = defaults?.clashy_dock_icon.flatMap(AppIcon.init(rawValue:)) ?? .summit
-        if icon != .summit, let image = app?.image(forResource: icon.title) {
+        let icon = defaults?.clashy_dock_icon.flatMap(AppIcon.init(rawValue:)) ?? .default
+        if icon != .default, let image = app?.image(forResource: icon.title) {
             let view = NSImageView(frame: NSRect(origin: .zero, size: tile.size))
             view.image = image
             view.autoresizingMask = [.width, .height]

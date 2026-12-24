@@ -225,7 +225,7 @@ extension AppModel {
 
     func apply_dock_icon() {
         let icon = settings.icon
-        NSApp.applicationIconImage = icon == .summit ? nil : icon.image
+        NSApp.applicationIconImage = icon == .default ? nil : icon.image
     }
 }
 

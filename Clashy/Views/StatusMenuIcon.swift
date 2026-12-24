@@ -15,11 +15,12 @@ enum StatusMenuIcon {
             context.setLineJoin(.round)
 
             switch icon {
-            case .summit: draw_summit(context, running: running, proxy: proxy)
             case .scout: draw_scout(context, awake: running || proxy, proxy: proxy)
-            case .swell: draw_swell(context, running: running, proxy: proxy)
+            case .summit: draw_summit(context, running: running, proxy: proxy)
+            case .crest: draw_crest(context, running: running, proxy: proxy)
+            case .tidepool: draw_tidepool(context, running: running, proxy: proxy)
             }
-            if proxy { draw_badge(context, icon: icon, running: running) }
+            if proxy { draw_badge(context, running: running) }
             return true
         }
         image.isTemplate = true
@@ -27,17 +28,40 @@ enum StatusMenuIcon {
     }
 
     private static func draw_summit(_ context: CGContext, running: Bool, proxy: Bool) {
-        let left = CGPoint(x: proxy ? 4 : 4.5, y: 14)
-        let top = CGPoint(x: proxy ? 11 : 12, y: 4)
-        let right = proxy ? badge : CGPoint(x: 19.5, y: 14)
-        context.setLineWidth(running ? 2.7 : 2)
-        context.addLines(between: [left, top, right])
-        context.strokePath()
-        for point in [left, top, right] { context.dot(point, radius: 3.5) }
-        if !running {
-            context.setBlendMode(.clear)
-            for point in [left, top, right] { context.dot(point, radius: 1.85) }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.dot(CGPoint(x: proxy ? 14.5 : 18.25, y: proxy ? 2.65 : 3.3),
+                    radius: proxy ? 1.95 : 2.2)
+        if proxy { context.scaleBy(x: 0.74, y: 0.89) }
+        context.setLineWidth(proxy ? 2.1 : 1.85)
+        let mode: CGPathDrawingMode = running ? .fillStroke : .stroke
+        let foot = CGPoint(x: 2.25, y: 13.6)
+        let ridge = CGPoint(x: 6.9, y: 15.25)
+
+        context.move(to: foot)
+        context.addLine(to: CGPoint(x: 8.35, y: 3.75))
+        context.addQuadCurve(to: CGPoint(x: 10.65, y: 3.75), control: CGPoint(x: 9.5, y: 1.9))
+        if running {
+            // Leave a diagonal gap between the two filled peaks.
+            context.addLine(to: CGPoint(x: 12.15, y: proxy ? 5.75 : 6.1))
+            context.addLine(to: CGPoint(x: 2.7, y: proxy ? 14.2 : 14.7))
+            context.addQuadCurve(to: foot, control: CGPoint(x: 1.35, y: 15.7))
+        } else {
+            context.addLine(to: CGPoint(x: 14, y: 9))
+            context.addLine(to: ridge)
+            context.addLine(to: CGPoint(x: 3, y: 15.25))
+            context.addQuadCurve(to: foot, control: CGPoint(x: 1.25, y: 15.25))
         }
+        context.closePath()
+        context.drawPath(using: mode)
+
+        context.move(to: ridge)
+        context.addLine(to: CGPoint(x: 15.5, y: 7.7))
+        context.addQuadCurve(to: CGPoint(x: 17.6, y: 8), control: CGPoint(x: 16.7, y: 6.65))
+        context.addLine(to: CGPoint(x: 21.75, y: 13.6))
+        context.addQuadCurve(to: CGPoint(x: 21, y: 15.25), control: CGPoint(x: 23, y: 15.25))
+        context.closePath()
+        context.drawPath(using: mode)
     }
 
     private static func draw_scout(_ context: CGContext, awake: Bool, proxy: Bool) {
@@ -82,64 +106,79 @@ enum StatusMenuIcon {
         context.restoreGState()
     }
 
-    private static func draw_swell(_ context: CGContext, running: Bool, proxy: Bool) {
+    private static func draw_crest(_ context: CGContext, running: Bool, proxy: Bool) {
         context.saveGState()
         defer { context.restoreGState() }
-        context.translateBy(x: proxy ? 8.5 : 12, y: proxy ? 8.5 : 9)
-        context.rotate(by: -35 * .pi / 180)
+        if proxy {
+            context.translateBy(x: -1.85, y: -0.1)
+            context.scaleBy(x: 0.84, y: 0.94)
+        }
+        context.move(to: CGPoint(x: 12.15, y: 1.65))
+        context.addCurve(to: CGPoint(x: 17.9, y: 5.8), control1: CGPoint(x: 15.55, y: 1.65),
+                         control2: CGPoint(x: 17.9, y: 3.55))
+        context.addCurve(to: CGPoint(x: 15.55, y: 6.65), control1: CGPoint(x: 17.9, y: 7.9),
+                         control2: CGPoint(x: 16.05, y: 8.05))
+        context.addCurve(to: CGPoint(x: 9.45, y: 9.1), control1: CGPoint(x: 14.6, y: 4.05),
+                         control2: CGPoint(x: 9.45, y: 5.35))
+        context.addCurve(to: CGPoint(x: 13.8, y: 12.65), control1: CGPoint(x: 9.45, y: 11.5),
+                         control2: CGPoint(x: 11.45, y: 12.65))
+        context.addCurve(to: CGPoint(x: 18.9, y: 10.9), control1: CGPoint(x: 16.1, y: 12.65),
+                         control2: CGPoint(x: 17.45, y: 12.15))
+        context.addCurve(to: CGPoint(x: 20, y: 11.7), control1: CGPoint(x: 19.85, y: 10.05),
+                         control2: CGPoint(x: 20.7, y: 10.15))
+        context.addCurve(to: CGPoint(x: 12, y: 16.4), control1: CGPoint(x: 18.65, y: 15.05),
+                         control2: CGPoint(x: 15.4, y: 16.4))
+        context.addCurve(to: CGPoint(x: 3.75, y: 9.1), control1: CGPoint(x: 7, y: 16.4),
+                         control2: CGPoint(x: 3.75, y: 13.5))
+        context.addCurve(to: CGPoint(x: 12.15, y: 1.65), control1: CGPoint(x: 3.75, y: 4.8),
+                         control2: CGPoint(x: 7.25, y: 1.65))
+        context.closePath()
+        context.setLineWidth(proxy ? 1.8 : 1.7)
+        context.drawPath(using: running ? .fillStroke : .stroke)
 
-        let globe = CGRect(x: -8, y: -8, width: 16, height: 16)
         if running {
-            context.fillEllipse(in: globe)
+            context.setBlendMode(.clear)
+            context.setLineWidth(1.6)
+            context.move(to: CGPoint(x: 4.6, y: 15.3))
+            context.addCurve(to: CGPoint(x: 13.8, y: 11), control1: CGPoint(x: 7.4, y: 11.7),
+                             control2: CGPoint(x: 10.6, y: 11))
+            context.strokePath()
+        }
+    }
+
+    private static func draw_tidepool(_ context: CGContext, running: Bool, proxy: Bool) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: proxy ? 8.6 : 12, y: proxy ? 8.5 : 9)
+        let window = CGRect(x: -8.1, y: -8.1, width: 16.2, height: 16.2)
+        if running {
+            context.fillEllipse(in: window)
             context.setBlendMode(.clear)
         } else {
-            context.setLineWidth(2)
-            context.strokeEllipse(in: globe.insetBy(dx: 1, dy: 1))
+            context.setLineWidth(1.8)
+            context.strokeEllipse(in: window.insetBy(dx: 0.9, dy: 0.9))
         }
-        context.setLineWidth(running ? 1.6 : 2)
-        let span: CGFloat = running ? 9 : 7
-        for y: CGFloat in running ? [-4, 0, 4] : [0] {
-            context.move(to: CGPoint(x: -span, y: y))
-            context.addCurve(to: CGPoint(x: span, y: y), control1: CGPoint(x: -1, y: y - 4),
-                             control2: CGPoint(x: 1, y: y + 4))
-        }
-        context.strokePath()
-    }
-
-    private static func draw_split(_ context: CGContext, running: Bool, proxy: Bool) {
-        let source = proxy ? CGPoint(x: 11.75, y: 12.25) : CGPoint(x: 12, y: 14.25)
-        let tip_y: CGFloat = 1.75
-        let arm: CGFloat = proxy ? 5.5 : 7
-        let head: CGFloat = proxy ? 3.5 : 4.5
-        let fork = CGPoint(x: source.x, y: tip_y + arm)
-        let running_width: CGFloat = proxy ? 2.25 : 2.5
-        let stopped_width: CGFloat = proxy ? 1.65 : 1.8
-        context.setLineWidth(running ? running_width : stopped_width)
-        context.move(to: source)
-        context.addLine(to: fork)
-        for side: CGFloat in [-1, 1] {
-            let tip = CGPoint(x: source.x + side * arm, y: tip_y)
-            context.move(to: fork)
-            context.addLine(to: tip)
-            context.move(to: CGPoint(x: tip.x - side * head, y: tip.y))
-            context.addLine(to: tip)
-            context.addLine(to: CGPoint(x: tip.x, y: tip.y + head))
-        }
-        context.strokePath()
-        context.dot(source, radius: proxy ? 2.875 : 3.25)
+        context.dot(CGPoint(x: -2.35, y: -2.65), radius: running ? 2.05 : 1.8)
         if !running {
-            context.setBlendMode(.clear)
-            context.dot(source, radius: proxy ? 1.5 : 1.7)
+            context.addEllipse(in: window)
+            context.clip()
         }
+        context.setLineWidth(running ? 1.7 : 1.8)
+        context.move(to: CGPoint(x: -8.8, y: 3.4))
+        context.addCurve(to: CGPoint(x: 8.65, y: -5.8), control1: CGPoint(x: -2.8, y: -2),
+                         control2: CGPoint(x: 1.5, y: 7.95))
+        if running {
+            context.move(to: CGPoint(x: -5.75, y: 7.95))
+            context.addCurve(to: CGPoint(x: 1.82, y: 1.65), control1: CGPoint(x: -4, y: 4.92),
+                             control2: CGPoint(x: -1.85, y: 2.78))
+        }
+        context.strokePath()
     }
 
-    private static func draw_badge(_ context: CGContext, icon: AppIcon, running: Bool) {
+    private static func draw_badge(_ context: CGContext, running: Bool) {
         let radius: CGFloat = 5.5
-        // Summit's slope connects directly to the badge.
-        if icon != .summit {
-            context.setBlendMode(.clear)
-            context.dot(badge, radius: radius + 1)
-        }
+        context.setBlendMode(.clear)
+        context.dot(badge, radius: radius + 1)
         context.setBlendMode(.normal)
         context.dot(badge, radius: radius)
         context.setBlendMode(.clear)

@@ -14,8 +14,8 @@ before v1.0.0 or whenever we increment the major version.
 
   **Downgrade limit.** The next save drops the old fields. Clashy v0.7.1
   requires `settings.overwrite_script` and cannot read the rewritten file.
-- **Retired icon.** [`AppIcon`](../Shared/AppIcon.swift) maps the old
-  `split` selection to Summit.
+- **App icons.** [`Preferences`][files] discards unknown icon names and
+  falls back to Scout.
 - **Sidebar changes.** [`SidebarLayout`][files] preserves the saved order
   of known sections, drops removed sections and appends new ones.
 - **Listener settings.** [`CoreOverrides`][config] preserves the saved HTTP

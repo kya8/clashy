@@ -8,9 +8,10 @@ extension Color {
 extension AppIcon {
     @MainActor var image: NSImage {
         switch self {
-        case .summit: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage
-        case .scout: NSImage(resource: .scout)
-        case .swell: NSImage(resource: .swell)
+        case .scout: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage
+        case .summit: NSImage(resource: .summit)
+        case .crest: NSImage(resource: .crest)
+        case .tidepool: NSImage(resource: .tidepool)
         }
     }
 }
