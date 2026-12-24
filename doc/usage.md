@@ -54,18 +54,20 @@ to read earlier messages while new ones arrive.
 
 ## Startup and menu bar
 
+Clashy starts the Clash core only if it was running when you last quit.
+On first launch or when there’s no saved core status, the core stays stopped.
+
 In **Settings → General**, choose a theme and set whether Clashy launches at
-login, starts the Clash core on launch, or enables the system proxy when the
-core starts. For launch at login, keep the app in a stable location such as
-Applications.
+login or enables the system proxy when the core starts. For launch at login,
+keep the app in a stable location such as Applications.
 
 Under **App icon**, choose **Scout** (the default), **Summit**, **Crest**, or
 **Tidepool**. The choice applies to the Dock while Clashy is running, the
 menu bar, and the icons inside Clashy. The app in Finder always uses Scout.
 
-Enable **Show menu bar icon** and **Close to menu bar** to keep Clashy and
-the Clash core running when you close the window. You can also hide the Dock
-icon when all windows are closed.
+By default, closing the last window keeps Clashy in the menu bar, hides the
+Dock icon, and leaves the core running if it was already on. Turn off
+**Close to menu bar** to quit Clashy when you close the last window.
 
 Click the menu bar icon to reopen the main window. Right-click or Control-click
 it to open Settings, start or stop the core, toggle the system proxy, or quit.

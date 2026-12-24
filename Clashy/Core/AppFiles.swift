@@ -80,11 +80,14 @@ struct Preferences: Codable, Equatable {
         set { sidebar_layout = newValue == SidebarLayout() ? nil : newValue }
     }
     var show_menu_bar = true
-    var close_to_menu_bar: Bool?
-    var keeps_running_without_windows: Bool { show_menu_bar && close_to_menu_bar == true }
-    var hide_dock_when_closed = false
+    private var close_to_menu_bar: Bool?
+    var close_to_menu_bar_enabled: Bool {
+        get { close_to_menu_bar ?? true }
+        set { close_to_menu_bar = newValue }
+    }
+    var keeps_running_without_windows: Bool { show_menu_bar && close_to_menu_bar_enabled }
+    var hide_dock_when_closed = true
     var launch_minimized: Bool?
-    var start_core_on_launch = false
     var enable_proxy_on_start = false
     private var restore_proxy_on_quit: Bool?
     var restore_proxy_on_stop: Bool {
@@ -129,6 +132,7 @@ extension Subscription {
 
 struct SavedState: Codable {
     var settings = Preferences()
+    var core_was_running = false
     var subscriptions: [Subscription] = []
     var active_id: UUID?
     var active: Subscription? { subscriptions.first { $0.id == active_id } }
@@ -148,6 +152,7 @@ struct SavedState: Codable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         settings = try values.decode(Preferences.self, forKey: .settings)
+        core_was_running = try values.decodeIfPresent(Bool.self, forKey: .core_was_running) ?? false
         subscriptions = try values.decode([Subscription].self, forKey: .subscriptions)
         active_id = try values.decodeIfPresent(UUID.self, forKey: .active_id)
         if let stored = try values.decodeIfPresent([ConfigOverwrite].self, forKey: .overwrites) {

@@ -46,11 +46,8 @@ private struct GeneralSettings: View {
                     Button("Customize…") { shows_sidebar_editor = true }
                 }
                 Toggle("Show menu bar icon", isOn: preference(\.show_menu_bar))
-                Toggle("Close to menu bar", isOn: Binding(
-                    get: { model.settings.close_to_menu_bar ?? false },
-                    set: { enabled in model.change_preferences { $0.close_to_menu_bar = enabled } }
-                ))
-                .disabled(!model.settings.show_menu_bar)
+                Toggle("Close to menu bar", isOn: preference(\.close_to_menu_bar_enabled))
+                    .disabled(!model.settings.show_menu_bar)
                 Toggle("Hide Dock icon when windows are closed", isOn: preference(\.hide_dock_when_closed))
                     .disabled(!model.settings.show_menu_bar)
             }
@@ -66,7 +63,6 @@ private struct GeneralSettings: View {
                     get: { model.settings.launch_minimized ?? false },
                     set: { enabled in model.change_preferences { $0.launch_minimized = enabled } }
                 ))
-                Toggle("Start the Clash core when Clashy opens", isOn: preference(\.start_core_on_launch))
                 Toggle("Enable system proxy when the Clash core starts", isOn: preference(\.enable_proxy_on_start))
             }
         }

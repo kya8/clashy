@@ -121,7 +121,7 @@ final class AppModel {
     }
 
     func launch() async {
-        if settings.start_core_on_launch && ready_to_start {
+        if saved.core_was_running, ready_to_start, phase == .stopped {
             await toggle_core()
         }
         schedule_auto_refresh()
@@ -190,8 +190,16 @@ final class AppModel {
         if phase == .stopping {
             for await phase in Observations({ self.phase }) where phase != .stopping { break }
         }
+        let was_running = has_live_core && runtime?.process.is_running == true
         await stop_core()
         system_proxy.release_authorization()
+        if storage_available, saved.core_was_running != was_running {
+            var next = saved
+            next.core_was_running = was_running
+            do { try commit(next) } catch {
+                NSLog("Couldn’t save the core state on quit. %@", error.localizedDescription)
+            }
+        }
         return true
     }
 
@@ -596,6 +604,7 @@ final class AppModel {
     // the core or the proxy helper. Only commit the fields owned by that transaction.
     private func commit_configuration(_ candidate: SavedState) throws {
         var next = candidate
+        next.core_was_running = saved.core_was_running
         next.settings = saved.settings
         next.settings.overrides = candidate.settings.overrides
         next.settings.system_proxy_bypasses = candidate.settings.system_proxy_bypasses
