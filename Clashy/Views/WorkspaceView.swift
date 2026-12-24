@@ -170,12 +170,8 @@ struct WorkspaceView: View {
         Binding(
             get: { model.status?.mode ?? model.settings.overrides.mode },
             set: { mode in
-                guard let mode, model.has_live_core, mode != model.status?.mode else { return }
-                Task {
-                    var overrides = model.settings.overrides
-                    overrides.mode = mode
-                    _ = await model.save_overrides(overrides)
-                }
+                guard let mode else { return }
+                Task { await model.choose_routing_mode(mode) }
             }
         )
     }

@@ -241,6 +241,11 @@ final class AppModel {
         }
     }
 
+    func choose_routing_mode(_ mode: RoutingMode) async {
+        guard has_live_core, !is_busy, mode != status?.mode else { return }
+        do { try await set_routing_mode(mode) } catch { present("Couldn’t change the routing mode", error) }
+    }
+
     func set_routing_mode(_ mode: RoutingMode) async throws {
         try await run_exclusively {
             var overrides = settings.overrides

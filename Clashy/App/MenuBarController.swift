@@ -57,13 +57,77 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             guard let item, item.menu == nil else { return }
+            // Use the current snapshot immediately and pick up provider changes on demand.
+            Task { await model.refresh_groups() }
             // Temporarily use the status item's own menu positioning and tracking.
-            let menu = NSHostingMenu(rootView: StatusMenu(controller: self))
+            let menu = make_menu()
             menu.delegate = self
             item.menu = menu
             button.performClick(nil)
         } else {
             show_main()
+        }
+    }
+
+    private func make_menu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(withTitle: model.menu_status, action: nil, keyEquivalent: "").isEnabled = false
+        if let name = model.saved.active?.name {
+            menu.addItem(withTitle: name, action: nil, keyEquivalent: "").isEnabled = false
+        }
+        menu.addItem(.separator())
+        menu.command("Open Clashy") { [weak self] in self?.show_main() }
+        menu.command("Settings…", key: ",") { [weak self] in self?.show_settings() }
+        menu.addItem(.separator())
+        menu.command(model.core_action_title, enabled: !model.is_busy && model.ready_to_start) { [model] in
+            Task { await model.toggle_core() }
+        }
+        menu.command(model.system_proxy_on ? "Turn Off System Proxy" : "Turn On System Proxy",
+                     enabled: !model.is_busy && model.can_change_proxy) { [model] in
+            Task { await model.toggle_system_proxy() }
+        }
+        menu.addItem(.separator())
+        let running = !model.is_busy && model.has_live_core
+        let modes = menu.submenu("Routing Mode", enabled: running)
+        for mode in RoutingMode.allCases {
+            modes.command(mode.title, checked: model.status?.mode == mode) { [model] in
+                Task { await model.choose_routing_mode(mode) }
+            }
+        }
+        let subscriptions = menu.submenu("Subscriptions", enabled: !model.is_busy && !model.saved.subscriptions.isEmpty)
+        for subscription in model.saved.subscriptions {
+            let id = subscription.id
+            subscriptions.command(subscription.name, checked: model.saved.active_id == id) { [model] in
+                Task { await model.activate_subscription(id) }
+            }
+        }
+        let proxies = menu.submenu("Proxies", enabled: running && model.groups.contains(where: \.is_selector))
+        proxies.delegate = self
+        menu.addItem(.separator())
+        menu.command("Quit Clashy", key: "q") { NSApp.terminate(nil) }
+        return menu
+    }
+
+    // Build only the proxy submenu being opened. Large subscriptions often
+    // repeat the same hundreds of endpoints across many groups.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let parent = menu.supermenu else { return }
+        menu.removeAllItems()
+        if parent === item?.menu {
+            for group in model.groups where group.is_selector {
+                menu.submenu(group.name, enabled: !model.is_busy && !group.all.isEmpty).delegate = self
+            }
+        } else if let group = model.groups.first(where: { $0.name == menu.title && $0.is_selector }) {
+            let subscription = model.saved.active_id
+            for name in group.all {
+                menu.command(name, enabled: !model.is_busy, checked: group.now == name) { [model] in
+                    Task {
+                        guard model.saved.active_id == subscription else { return }
+                        await model.choose_proxy(name, group: group)
+                    }
+                }
+            }
         }
     }
 
@@ -113,28 +177,29 @@ private extension AppModel {
     }
 }
 
-private struct StatusMenu: View {
-    let controller: MenuBarController
+private final class MenuCommand: NSMenuItem {
+    var handler: (() -> Void)?
 
-    var body: some View {
-        let model = controller.model
-        Text(model.menu_status)
-        if let name = model.saved.active?.name { Text(name) }
-        Divider()
-        Button("Open Clashy") { controller.show_main() }
-        Button("Settings…") { controller.show_settings() }
-            .keyboardShortcut(",")
-        Divider()
-        Button(model.core_action_title) {
-            Task { await model.toggle_core() }
-        }
-        .disabled(model.is_busy || !model.ready_to_start)
-        Button(model.system_proxy_on ? "Turn Off System Proxy" : "Turn On System Proxy") {
-            Task { await model.toggle_system_proxy() }
-        }
-        .disabled(!model.can_change_proxy)
-        Divider()
-        Button("Quit Clashy") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
+    @objc func invoke() { handler?() }
+}
+
+private extension NSMenu {
+    func command(_ title: String, key: String = "", enabled: Bool = true, checked: Bool = false,
+                 handler: @escaping () -> Void) {
+        let item = MenuCommand(title: title, action: #selector(MenuCommand.invoke), keyEquivalent: key)
+        item.target = item
+        item.handler = handler
+        item.isEnabled = enabled
+        item.state = checked ? .on : .off
+        addItem(item)
+    }
+
+    func submenu(_ title: String, enabled: Bool) -> NSMenu {
+        let item = addItem(withTitle: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        menu.autoenablesItems = false
+        item.submenu = menu
+        item.isEnabled = enabled
+        return menu
     }
 }
