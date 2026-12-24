@@ -76,6 +76,7 @@ struct Preferences: Codable, Equatable {
     var close_to_menu_bar: Bool?
     var keeps_running_without_windows: Bool { show_menu_bar && close_to_menu_bar == true }
     var hide_dock_when_closed = false
+    var launch_minimized: Bool?
     var start_core_on_launch = false
     var enable_proxy_on_start = false
     var restore_proxy_on_quit: Bool?

@@ -91,6 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // Restore the tile before SwiftUI opens the window from the Dock or Spotlight.
         model.set_dock_visible(true, refresh_icon: true)
+        if !hasVisibleWindows, let open_window = menu_bar.open_window {
+            open_window(id: "main")
+            return false
+        }
         return true
     }
 
@@ -178,19 +182,30 @@ extension AppModel {
 
 struct ClashyApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.openWindow) private var open_window
+    @Environment(\.openSettings) private var open_settings
     private static let github_url = URL(string: "https://github.com/kya8/clashy")!
 
     var body: some Scene {
+        let settings = delegate.model.settings
+        let minimized = settings.launch_minimized == true
         Window("Clashy", id: "main") {
-            ClashyWindowContent(delegate: delegate) {
-                WorkspaceView(show_about_panel: show_about_panel)
-                    .frame(minWidth: 780, minHeight: 535)
-            }
+            WorkspaceView(show_about_panel: show_about_panel)
+                .environment(delegate.model)
+                .tint(.blue)
+                .frame(minWidth: 780, minHeight: 535)
         }
         // Removing the title in the view can restart mouse tracking as the window closes.
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1040, height: 700)
-        .defaultLaunchBehavior(.presented)
+        .defaultLaunchBehavior(minimized ? .suppressed : .presented)
+        .restorationBehavior(minimized ? .disabled : .automatic)
+        .onChange(of: settings.show_menu_bar && settings.hide_dock_when_closed, initial: true) {
+            // The menu must be usable before either window has appeared.
+            delegate.menu_bar.open_window = open_window
+            delegate.menu_bar.open_settings = open_settings
+            delegate.update_dock_visibility()
+        }
         .onChange(of: delegate.model.settings.appearance, initial: true) { _, appearance in
             NSApp.appearance = switch appearance {
             case .system: nil
@@ -213,9 +228,9 @@ struct ClashyApp: App {
         }
 
         Settings {
-            ClashyWindowContent(delegate: delegate) {
-                SettingsView()
-            }
+            SettingsView()
+                .environment(delegate.model)
+                .tint(.blue)
         }
     }
 
@@ -257,28 +272,6 @@ struct ClashyApp: App {
         if alert.runModal() == .alertFirstButtonReturn {
             NSWorkspace.shared.open(Self.github_url)
         }
-    }
-}
-
-private struct ClashyWindowContent<Content: View>: View {
-    @Environment(\.openWindow) private var open_window
-    @Environment(\.openSettings) private var open_settings
-
-    let delegate: AppDelegate
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        let settings = delegate.model.settings
-        content
-            .environment(delegate.model)
-            .tint(.blue)
-            .onAppear {
-                delegate.menu_bar.open_window = open_window
-                delegate.menu_bar.open_settings = open_settings
-            }
-            .onChange(of: settings.show_menu_bar && settings.hide_dock_when_closed) {
-                delegate.update_dock_visibility()
-            }
     }
 }
 

@@ -62,6 +62,10 @@ private struct GeneralSettings: View {
                 if model.login_status == .requiresApproval {
                     Button("Open Login Items Settings") { SMAppService.openSystemSettingsLoginItems() }
                 }
+                Toggle("Always launch minimized", isOn: Binding(
+                    get: { model.settings.launch_minimized ?? false },
+                    set: { enabled in model.change_preferences { $0.launch_minimized = enabled } }
+                ))
                 Toggle("Start the Clash core when Clashy opens", isOn: preference(\.start_core_on_launch))
                 Toggle("Enable system proxy when the Clash core starts", isOn: preference(\.enable_proxy_on_start))
             }
