@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 @main
 enum ClashyEntry {
@@ -21,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
         // As of macOS 27.3, a late mouse entry after menu dismissal could leave
         // AppKit tracking background mouse movement for the entire app.
         // Workaround this bug by discarding mouse-entry events for windows
@@ -65,11 +67,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // One presenter for all scenes, including sheets and menu-bar-only sessions.
     private func present_notices() async {
         for await notice in model.notices {
+            switch notice.kind {
+            case .alert:
+                break
+            case .refresh(let id):
+                _ = await notify(notice, identifier: "refresh-\(id)")
+                continue
+            case .core_exit:
+                // Keep the existing warning if macOS can't deliver notifications.
+                if await notify(notice, identifier: "core-exit") { continue }
+            }
             let alert = NSAlert()
             alert.icon = model.settings.icon.image
             alert.messageText = notice.title
             alert.informativeText = notice.message
             _ = await present(alert)
+        }
+    }
+
+    private func notify(_ notice: AppNotice, identifier: String) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        do {
+            guard try await center.requestAuthorization(options: .alert) else { return false }
+            let content = UNMutableNotificationContent()
+            content.title = notice.title
+            content.body = notice.message
+            try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -157,6 +183,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let section: WorkspaceSection = response.notification.request.identifier == "core-exit" ? .logs : .subscriptions
+        await MainActor.run {
+            model.selection = section
+            menu_bar.show_main()
+        }
+    }
+}
+
 extension AppModel {
     func set_dock_visible(_ visible: Bool, refresh_icon: Bool = false) {
         let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
@@ -194,6 +239,9 @@ struct ClashyApp: App {
                 .environment(delegate.model)
                 .tint(.blue)
                 .frame(minWidth: 780, minHeight: 535)
+                .task {
+                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: .alert)
+                }
         }
         // Removing the title in the view can restart mouse tracking as the window closes.
         .windowToolbarStyle(.unified(showsTitle: false))

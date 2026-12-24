@@ -31,8 +31,13 @@ enum CorePhase: String {
 }
 
 struct AppNotice: Sendable {
+    enum Kind: Sendable {
+        case alert, refresh(UUID), core_exit
+    }
+
     let title: String
     let message: String
+    var kind: Kind = .alert
 }
 
 @MainActor @Observable
@@ -358,6 +363,11 @@ final class AppModel {
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.refresh_failures[subscription.revision] = (.now, error.localizedDescription)
+                self.notice_channel.continuation.yield(AppNotice(
+                    title: "Auto-refresh failed",
+                    message: "Couldn’t update “\(subscription.name)”. See Subscriptions for details.",
+                    kind: .refresh(subscription.id)
+                ))
                 self.schedule_auto_refresh()
             }
         }
@@ -819,9 +829,15 @@ final class AppModel {
         guard !shutting_down else { return }
         do {
             try await restore_system_proxy()
-            present("The Clash core stopped", ClashyError("Check the Logs view for details."))
+            notice_channel.continuation.yield(AppNotice(
+                title: "The Clash core stopped unexpectedly",
+                message: "Check the Logs view for details.", kind: .core_exit
+            ))
         } catch {
-            present("The Clash core stopped and the system proxy is still enabled", error)
+            notice_channel.continuation.yield(AppNotice(
+                title: "The Clash core stopped and the system proxy is still enabled",
+                message: error.localizedDescription, kind: .core_exit
+            ))
         }
     }
 
