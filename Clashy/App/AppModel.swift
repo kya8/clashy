@@ -132,7 +132,9 @@ final class AppModel {
         case .stopped, .failed:
             await perform("Couldn’t start the Clash core") { try await start() }
         case .running:
-            await perform("Couldn’t stop the Clash core") { try await stop() }
+            await perform("Couldn’t stop the Clash core") {
+                try await stop(restore_proxy: settings.restore_proxy_on_stop)
+            }
         case .starting, .stopping:
             break
         }
@@ -169,7 +171,7 @@ final class AppModel {
     func shutdown(confirm_quit: (AppNotice) -> Bool) async -> Bool {
         shutting_down = true
         auto_refresh_job?.cancel()
-        if settings.restore_proxy_on_quit ?? true {
+        if settings.restore_proxy_on_stop {
             do {
                 try await system_proxy.restore_on_quit()
             } catch {
@@ -419,7 +421,7 @@ final class AppModel {
             if candidate.active_id == id {
                 candidate.active_id = candidate.subscriptions.first?.id
                 if candidate.active_id == nil {
-                    try await stop()
+                    try await stop(restore_proxy: true)
                     try commit_configuration(candidate)
                 } else {
                     try await apply(candidate)
@@ -756,8 +758,8 @@ final class AppModel {
         }
     }
 
-    private func stop() async throws {
-        if system_proxy_on { try await restore_system_proxy() }
+    private func stop(restore_proxy: Bool) async throws {
+        if restore_proxy && system_proxy_on { try await restore_system_proxy() }
         await stop_core()
     }
 

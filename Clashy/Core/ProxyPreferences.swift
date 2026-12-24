@@ -63,6 +63,13 @@ final class ProxyPreferences {
     func enable(_ request: ProxyRequest, apply: @MainActor ([String: ProxyChange]) async throws -> Void) async throws {
         try request.validate()
         let applied = proxy_values(request.ports, host: request.host, bypasses: request.bypasses)
+        let target = ProxySettings(values: applied, enabled: true)
+        // A manual stop can leave the proxy on. Keep the original settings
+        // across restarts unless the new core needs a different configuration.
+        if let previous = active_changes.values.first {
+            if previous.target == target { return }
+            try await restore(apply: apply)
+        }
         guard let prefs = SCPreferencesCreate(nil, "Clashy" as CFString, nil),
               let set = SCNetworkSetCopyCurrent(prefs),
               let services = SCNetworkSetCopyServices(set) as? [SCNetworkService] else {
@@ -72,7 +79,7 @@ final class ProxyPreferences {
         for service in services where SCNetworkServiceGetEnabled(service) {
             guard let proxy = SCNetworkServiceCopyProtocol(service, kSCNetworkProtocolTypeProxies),
                   let id = SCNetworkServiceGetServiceID(service) as String? else { continue }
-            changes[id] = ProxyChange(expected: ProxySettings(proxy), target: ProxySettings(values: applied, enabled: true))
+            changes[id] = ProxyChange(expected: ProxySettings(proxy), target: target)
         }
         guard !changes.isEmpty else { throw ClashyError("No enabled network service supports system proxies.") }
         do {

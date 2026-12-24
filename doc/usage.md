@@ -76,8 +76,8 @@ it to open Settings, start or stop the core, toggle the system proxy, or quit.
   The icon fills in when the core runs.
 - A checkmark at the bottom right means the core is running and Clashy
   has enabled the system proxy.
-- An exclamation mark in the same spot means the core is down and Clashy
-  still needs to restore the proxy settings.
+- An exclamation mark in the same spot means the core has stopped and the
+  system proxy is still on.
 
 ## System proxy
 
@@ -88,9 +88,11 @@ pointed to Clash, Clashy turns the proxy off.
 - **Settings → General → Enable system proxy when the Clash core starts**
   saves the current settings for this session and switches to Clash.
   When off, starting the core leaves the proxy unchanged.
-- **Settings → System Proxy → Restore system proxy on quit** restores the
-  previous settings when you quit. When off, Clashy leaves the proxy
-  unchanged. The core still stops, so apps using it may lose connectivity.
+- **Settings → System Proxy → Restore system proxy when Clashy is stopped**
+  is on by default. Turn it off to leave the proxy unchanged
+  when you choose **Stop Clash** or **Quit Clashy**. Apps that use the proxy
+  may lose connectivity until the core restarts. If the core crashes, Clashy
+  always tries to restore the previous proxy settings.
 
 ### Bypass list
 

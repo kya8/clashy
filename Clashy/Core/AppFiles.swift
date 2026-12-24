@@ -86,7 +86,11 @@ struct Preferences: Codable, Equatable {
     var launch_minimized: Bool?
     var start_core_on_launch = false
     var enable_proxy_on_start = false
-    var restore_proxy_on_quit: Bool?
+    private var restore_proxy_on_quit: Bool?
+    var restore_proxy_on_stop: Bool {
+        get { restore_proxy_on_quit ?? true }
+        set { restore_proxy_on_quit = newValue }
+    }
     var system_proxy_bypasses: [String]?
     var bypasses: [String] { system_proxy_bypasses ?? ProxyBypasses.defaults }
     var overrides = CoreOverrides()

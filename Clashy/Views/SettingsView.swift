@@ -153,11 +153,11 @@ private struct SystemProxySettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle("Restore system proxy on quit", isOn: Binding(
-                get: { model.settings.restore_proxy_on_quit ?? true },
-                set: { value in model.change_preferences { $0.restore_proxy_on_quit = value } }
+            Toggle("Restore system proxy when Clashy is stopped", isOn: Binding(
+                get: { model.settings.restore_proxy_on_stop },
+                set: { value in model.change_preferences { $0.restore_proxy_on_stop = value } }
             ))
-            Text("Quitting Clashy stops the Clash core. If you leave the proxy on, apps that use it may lose connectivity until the core restarts.")
+            Text("Leaving the system proxy on may interrupt connections until the core restarts.")
                 .font(.subheadline).foregroundStyle(.secondary)
             Divider()
             Text("Bypass Proxy for Hosts & Domains").font(.headline)
