@@ -30,11 +30,9 @@ public:
     void update(HWND window, clashy::State const& state) {
         auto const& preferences = state.settings.preferences;
         bool running = state.running, enabled = state.proxy;
-        int key = preferences.icon * 4 + 2 * running + enabled;
-        if (key != last_key) {
-            change_icon(window, preferences.icon, running, enabled);
-            last_key = key;
-        }
+        int size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
+        IconKey key{preferences.icon, size, running, enabled};
+        if (key != last_key) change_icon(window, key);
         if (!preferences.show_tray) return remove();
         data.hWnd = window;
         data.uID = 1;
@@ -150,8 +148,13 @@ public:
 private:
     NOTIFYICONDATAW data{sizeof(NOTIFYICONDATAW)};
     bool added = false;
-    int last_key = -1;
+    struct IconKey {
+        int index = -1, size{};
+        bool running{}, proxy{};
+        bool operator==(IconKey const&) const = default;
+    };
+    IconKey last_key;
     std::function<void(HMENU)> on_open;
     HICON app_icon{}, status_icon{};
-    void change_icon(HWND window, int index, bool running, bool proxy);
+    void change_icon(HWND window, IconKey key);
 };
