@@ -9,6 +9,10 @@ permissions:
   contents: read
 
 jobs:
+  windows:
+    if: github.event.deleted != true
+    uses: ./.github/workflows/windows.yml
+
   build:
     if: github.event.deleted != true
     runs-on: xcode-27

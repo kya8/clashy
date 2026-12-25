@@ -15,6 +15,12 @@ on:
         type: string
         required: true
 
+# A branch push and its tag dispatch can target the same commit. Let the
+# second run recheck for an existing release before building either platform.
+concurrency:
+  group: release-${{ github.ref_type }}-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   # Only the release branch can access the signing environment.
   dispatch:
@@ -48,21 +54,59 @@ jobs:
           gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release \
             -f tag="$GITHUB_REF_NAME" -f tag_sha="$tag_sha"
 
+  # Check public release eligibility before allocating the Windows runners.
+  # The protected job checks again with access to drafts before signing.
+  candidate:
+    if: github.ref == 'refs/heads/release' && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      tag_sha: ${{ steps.check.outputs.tag_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Identify the annotated release tag
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_TAG: ${{ inputs.tag }}
+          EXPECTED_TAG_SHA: ${{ inputs.tag_sha }}
+        run: |
+          tag=$(.github/scripts/release-tag.sh)
+          if [[ -n "$tag" ]]; then
+            tag_sha=$(git rev-parse "refs/tags/$tag")
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            echo "tag_sha=$tag_sha" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    needs: candidate
+    if: needs.candidate.outputs.tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows.yml
+    with:
+      tag: ${{ needs.candidate.outputs.tag }}
+
   release:
+    needs: [candidate, windows]
     if: github.ref == 'refs/heads/release' && !github.event.deleted
     runs-on: xcode-27
     permissions:
       # Listing drafts requires push access, even for the eligibility check.
       contents: write
-    concurrency:
-      group: release-${{ github.sha }}
-      cancel-in-progress: false
     environment:
       name: release
       deployment: false
     env:
-      EXPECTED_TAG: ${{ inputs.tag }}
-      EXPECTED_TAG_SHA: ${{ inputs.tag_sha }}
+      EXPECTED_TAG: ${{ needs.candidate.outputs.tag }}
+      EXPECTED_TAG_SHA: ${{ needs.candidate.outputs.tag_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,6 +120,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(.github/scripts/release-tag.sh)
+          if [[ -n "$tag" && ( "$tag" != "$EXPECTED_TAG" ||
+                "$(git rev-parse "refs/tags/$tag")" != "$EXPECTED_TAG_SHA" ) ]]; then
+            echo "::error::The release tag changed during the Windows build."
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Check out dependencies
@@ -88,11 +137,11 @@ jobs:
           go-version: '1.27.x'
           cache-dependency-path: ThirdParty/mihomo/go.sum
 
-      - name: Build Mihomo
+      - name: Build the Clash core
         if: steps.check.outputs.tag != ''
         run: ./build.sh mihomo "$RUNNER_TEMP/mihomo"
 
-      - name: Build and sign full releases with and without Mihomo
+      - name: Build and sign macOS bundles with and without the Clash core
         if: steps.check.outputs.tag != ''
         env:
           SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
@@ -101,7 +150,15 @@ jobs:
           source .github/scripts/signing-keychain.sh
           MIHOMO_BINARY="$RUNNER_TEMP/mihomo/mihomo" ./build.sh full "$identity" "$keychain"
 
-      - name: Publish both signed bundles
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.check.outputs.tag != ''
+        with:
+          pattern: clashy-windows-*
+          path: ${{ runner.temp }}/windows
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Publish macOS and Windows packages
         if: steps.check.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -110,7 +167,21 @@ jobs:
           out=build/macos/proxy-helper-release
           app="$out/clashy.app"
           test "$(plutil -extract ClashyVersion raw "$app/Contents/Info.plist")" = "$TAG"
-          archive="$out/clashy-${TAG//[\/#]/-}-macos-arm64"
+          version=${TAG//[\/#]/-}
+          archive="$out/clashy-$version-macos-arm64"
+          assets=("$archive.zip" "$archive-with-core.zip")
+          for arch in x64 arm64; do
+            for suffix in .msi .zip -with-core.zip; do
+              src="$RUNNER_TEMP/windows/clashy-windows-$arch-unsigned$suffix"
+              dst="$RUNNER_TEMP/windows/clashy-$version-windows-$arch$suffix"
+              if [[ ! -s "$src" ]]; then
+                echo "::error::Missing or empty Windows package ${src##*/}"
+                exit 1
+              fi
+              mv "$src" "$dst"
+              assets+=("$dst")
+            done
+          done
 
           # A release may have appeared or the tag may have moved during signing.
           tag=$(.github/scripts/release-tag.sh)
@@ -123,9 +194,12 @@ jobs:
           fi
           mihomo_tag=$(git -C ThirdParty/mihomo describe --tags --exact-match --match 'v[0-9]*')
           upstream=https://github.com/MetaCubeX/mihomo
-          build_script="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/macos/Scripts/prepare-mihomo.sh"
-          gh release create "$TAG" "$archive.zip" "$archive-with-core.zip" \
+          source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+          gh release create "$TAG" "${assets[@]}" \
             --verify-tag --title "$TAG" --notes-file - <<EOF
-          The **-with-core.zip** download includes Mihomo $mihomo_tag (GPLv3).
-          [Source code]($upstream/tree/$mihomo_tag) · [Build script]($build_script) · [Dependency sources]($upstream/releases/download/$mihomo_tag/vendor.tar.gz)
+          Windows packages are unsigned. The **.msi** installer selects the Clash core by default.
+          The **-with-core.zip** downloads include the core. The other ZIPs omit it.
+
+          Clash core $mihomo_tag (GPLv3)
+          [Source code]($upstream/tree/$mihomo_tag) · [macOS build script]($source_url/macos/Scripts/prepare-mihomo.sh) · [Windows build script]($source_url/windows/prepare-core.ps1) · [Dependency sources]($upstream/releases/download/$mihomo_tag/vendor.tar.gz)
           EOF

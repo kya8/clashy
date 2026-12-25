@@ -30,9 +30,8 @@ function Get-Revision {
     git -C $PSScriptRoot rev-parse -q --verify HEAD | Out-Null
     if ($LASTEXITCODE) { return 'Local' }
     $version = git -C $PSScriptRoot describe --always --match 'v[0-9]*.[0-9]*.[0-9]*'
-    if ($version -notmatch '^[a-zA-Z0-9.+_-]+$') {
-        $version = git -C $PSScriptRoot rev-parse --short HEAD
-    }
+    # Keep the MSI version prefix when a tag contains unsafe MSBuild characters.
+    $version = $version -replace '[^a-zA-Z0-9.+_-]', '-'
     $date = git -C $PSScriptRoot log -1 --format=%cs
     return "$version ($date)"
 }
