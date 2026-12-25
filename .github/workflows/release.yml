@@ -193,11 +193,17 @@ jobs:
             echo "::error::The release tag changed during the build."
             exit 1
           fi
+
+          release_flags=(--verify-tag --title "$TAG")
+          annotation=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG")
+          if grep -q '^\[pre\]' <<< "$annotation"; then
+            release_flags+=(--prerelease)
+          fi
+
           mihomo_tag=$(git -C third_party/mihomo describe --tags --exact-match --match 'v[0-9]*')
           upstream=https://github.com/MetaCubeX/mihomo
           source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
-          gh release create "$TAG" "${assets[@]}" \
-            --verify-tag --title "$TAG" --notes-file - <<EOF
+          gh release create "$TAG" "${assets[@]}" "${release_flags[@]}" --notes-file - <<EOF
           Windows packages are unsigned. The **.msi** installer selects the Clash core by default.
           The Windows portable ZIP includes the core. On macOS, choose **-with-core.zip**
           for the bundled core or the smaller ZIP to supply your own.
