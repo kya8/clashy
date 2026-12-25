@@ -70,7 +70,6 @@ private struct GeneralSettings: View {
                     get: { model.settings.fetch_subscriptions_directly == true },
                     set: { enabled in model.change_preferences { $0.fetch_subscriptions_directly = enabled } }
                 ))
-                .toggleStyle(.checkbox)
             }
         }
         .formStyle(.grouped)
