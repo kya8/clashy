@@ -132,8 +132,8 @@
                         </StackPanel>
                     </ToggleButton>
                 </Grid>
-                <ScrollViewer Grid.Row="2" x:Name="OverviewPage" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="16" MaxWidth="1150" HorizontalAlignment="Stretch">
+                <ScrollViewer Grid.Row="2" x:Name="OverviewPage" MaxWidth="1150" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16">
                         <Border Style="{StaticResource Card}">
                             <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="16">
                                 <Image x:Name="OverviewIcon" Source="ms-appx:///Scout.png" Width="56" Height="56" />
