@@ -313,9 +313,26 @@
                                 </Grid>
                                 <Expander Header="Sidebar sections" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                     <StackPanel Spacing="10">
-                                        <TextBlock Text="Choose at least one section. Drag to reorder." Style="{StaticResource Hint}" />
-                                        <ListView x:Name="Sidebar" CanReorderItems="True" AllowDrop="True"
-                                                  SelectionMode="None" AutomationProperties.Name="Sidebar sections" />
+                                        <TextBlock Text="Choose at least one section. Drag the handles to reorder." Style="{StaticResource Hint}" />
+                                        <ListView x:Name="Sidebar" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
+                                                  SelectionMode="None" AutomationProperties.Name="Sidebar sections">
+                                            <ListView.Resources>
+                                                <DataTemplate x:Key="SidebarRow">
+                                                    <ListViewItem HorizontalContentAlignment="Stretch" Padding="12,0,4,0"
+                                                                  AutomationProperties.LabeledBy="{Binding ElementName=SectionToggle}">
+                                                        <Grid ColumnDefinitions="*,Auto">
+                                                            <CheckBox x:Name="SectionToggle" HorizontalAlignment="Left" />
+                                                            <Border Grid.Column="1" Width="36" Height="36" Background="Transparent"
+                                                                    ToolTipService.ToolTip="Drag to reorder">
+                                                                <FontIcon Glyph="&#xE700;" FontSize="14"
+                                                                          AutomationProperties.AccessibilityView="Raw"
+                                                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                            </Border>
+                                                        </Grid>
+                                                    </ListViewItem>
+                                                </DataTemplate>
+                                            </ListView.Resources>
+                                        </ListView>
                                         <Button x:Name="ResetSidebar" Content="Restore Defaults" />
                                     </StackPanel>
                                 </Expander>

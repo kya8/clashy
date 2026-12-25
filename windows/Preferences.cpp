@@ -89,16 +89,22 @@ void WorkspaceView::setup_preferences() {
     });
 }
 
+static CheckBox section_toggle(Windows::Foundation::IInspectable const& row) {
+    return row.as<FrameworkElement>().FindName(L"SectionToggle").as<CheckBox>();
+}
+
 void WorkspaceView::build_sidebar(clashy::Preferences const& p) {
     building_sidebar = true;
     Sidebar().Items().Clear();
+    auto row_template = Sidebar().Resources().Lookup(box_value(L"SidebarRow")).as<DataTemplate>();
     for (auto const& name : p.sidebar) {
-        CheckBox check;
+        auto row = row_template.LoadContent();
+        auto check = section_toggle(row);
         check.Content(sections.at(name).Content());
         check.Tag(box_value(hstring(name)));
         check.IsChecked(!p.hidden.contains(name));
         check.Click(listen([this](auto&&, auto&&) { save_preferences(); }));
-        Sidebar().Items().Append(check);
+        Sidebar().Items().Append(row);
     }
     building_sidebar = false;
 }
@@ -107,7 +113,7 @@ void WorkspaceView::read_sidebar(clashy::Preferences& settings) {
     settings.sidebar.clear();
     settings.hidden.clear();
     for (auto const& item : Sidebar().Items()) {
-        auto check = item.as<CheckBox>();
+        auto check = section_toggle(item);
         auto name = unbox_value<hstring>(check.Tag());
         settings.sidebar.emplace_back(name);
         if (!check.IsChecked().Value()) settings.hidden.emplace(name);
@@ -141,7 +147,7 @@ void WorkspaceView::update_preferences() {
     }
     if (selected) Nav().SelectedItem(selected);
     for (auto const& item : Sidebar().Items()) {
-        auto check = item.as<CheckBox>();
+        auto check = section_toggle(item);
         check.IsEnabled(!check.IsChecked().Value() || sidebar.size() > hidden.size() + 1);
     }
 }
