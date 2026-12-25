@@ -1,0 +1,14 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <BuildRoot>$(MSBuildThisFileDirectory)..\..\build\windows\installer\</BuildRoot>
+    <IntermediateOutputPath>$(BaseIntermediateOutputPath)$(Platform)\$(OutputName)\</IntermediateOutputPath>
+    <OutputPath>$(BuildRoot)$(Platform)\packages\</OutputPath>
+    <DefineConstants>AppVersion=$(AppVersion);AppDir=$(AppDir);Payload=$(Payload)</DefineConstants>
+    <!-- WinUI binaries contain language IDs and lists outside ICE03's legacy limits.
+         Allow same-version upgrades (ICE61) in a per-user install (ICE91). -->
+    <SuppressIces>ICE03;ICE61;ICE91</SuppressIces>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

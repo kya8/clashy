@@ -1,0 +1,60 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <WixVariable Id="WixUIBannerBmp" Value="$(Payload)\Banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(Payload)\Dialog.bmp" />
+    <UI Id="ClashyUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <Dialog Id="ClashySetup" Width="370" Height="232" Title="Clashy Setup">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes"
+                 Text="WixUI_Bmp_Banner" />
+        <Control Id="Heading" Type="Text" X="18" Y="7" Width="280" Height="15" Transparent="yes"
+                 Text="{\WixUI_Font_Title}Install Clashy" />
+        <Control Id="Version" Type="Text" X="18" Y="23" Width="280" Height="15" Transparent="yes"
+                 Text="Version [ProductVersion]  ·  $(sys.BUILDARCH)" />
+        <Control Id="HeaderLine" Type="Line" X="0" Y="44" Width="370" Height="1" />
+        <Control Id="Description" Type="Text" X="18" Y="60" Width="334" Height="25"
+                 Text="Clashy will be installed for your account and added to the Start menu." />
+        <Control Id="FolderLabel" Type="Text" X="18" Y="88" Width="334" Height="14"
+                 Text="{\WixUI_Font_Title}Installation folder" />
+        <Control Id="Location" Type="Text" X="18" Y="103" Width="334" Height="26"
+                 Text="[INSTALLFOLDER]" />
+        <Control Id="Core" Type="CheckBox" X="18" Y="134" Width="334" Height="17"
+                 Property="INSTALLCORE" CheckBoxValue="1" Text="Install the &amp;Clash core" />
+        <Control Id="Desktop" Type="CheckBox" X="18" Y="155" Width="334" Height="17"
+                 Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a &amp;desktop shortcut" />
+        <Control Id="Divider" Type="Line" X="0" Y="189" Width="370" Height="1" />
+        <Control Id="Install" Type="PushButton" X="218" Y="201" Width="66" Height="20"
+                 Text="&amp;Install" Default="yes">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="290" Y="201" Width="62" Height="20"
+                 Text="Cancel" Cancel="yes">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="ClashySetup" Before="ProgressDlg" Condition="NOT Installed" />
+      </InstallUISequence>
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

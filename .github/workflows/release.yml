@@ -107,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.check.outputs.tag }}
         run: |
-          out=build/proxy-helper-release
+          out=build/macos/proxy-helper-release
           app="$out/clashy.app"
           test "$(plutil -extract ClashyVersion raw "$app/Contents/Info.plist")" = "$TAG"
           archive="$out/clashy-${TAG//[\/#]/-}-macos-arm64"
@@ -123,7 +123,7 @@ jobs:
           fi
           mihomo_tag=$(git -C ThirdParty/mihomo describe --tags --exact-match --match 'v[0-9]*')
           upstream=https://github.com/MetaCubeX/mihomo
-          build_script="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/Scripts/prepare-mihomo.sh"
+          build_script="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/macos/Scripts/prepare-mihomo.sh"
           gh release create "$TAG" "$archive.zip" "$archive-with-core.zip" \
             --verify-tag --title "$TAG" --notes-file - <<EOF
           The **-with-core.zip** download includes Mihomo $mihomo_tag (GPLv3).

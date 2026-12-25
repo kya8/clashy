@@ -40,10 +40,10 @@ build_app() {
         check_submodule libyaml
     fi
     if [[ -z $libyaml_prefix ]]; then
-        libyaml_prefix="$project/build/deps/libyaml"
-        Scripts/build-libyaml.sh "$libyaml_prefix" "$arch"
+        libyaml_prefix="$project/build/macos/deps/libyaml"
+        macos/Scripts/build-libyaml.sh "$libyaml_prefix" "$arch"
     fi
-    xcodebuild -project Clashy.xcodeproj -scheme Clashy -configuration "$configuration" \
+    xcodebuild -project macos/Clashy.xcodeproj -scheme Clashy -configuration "$configuration" \
         -derivedDataPath "$derived" -destination "platform=macOS,arch=$arch" \
         "ARCHS=$arch" "LIBYAML_PREFIX=$libyaml_prefix" "$@" build
     product="$derived/Build/Products/$configuration/clashy.app"
@@ -55,15 +55,15 @@ case "$mode" in
     mihomo)
         (( $# == 2 )) || usage_error
         check_submodule mihomo
-        exec "$project/Scripts/prepare-mihomo.sh" "$2"
+        exec "$project/macos/Scripts/prepare-mihomo.sh" "$2"
         ;;
     debug|release|unsigned)
         (( $# <= 1 )) || usage_error
         case "$mode" in
-            debug) build_app Debug "$project/build" ;;
-            release) build_app Release "$project/build" ;;
+            debug) build_app Debug "$project/build/macos" ;;
+            release) build_app Release "$project/build/macos" ;;
             unsigned)
-                out="$project/build/ci"
+                out="$project/build/macos/ci"
                 build_app Release "$out" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
                 /usr/bin/ditto -c -k --keepParent "$product" "$out/clashy-macos-$arch-unsigned.zip"
                 ;;
@@ -84,7 +84,7 @@ if (( $# == 3 )); then
     signing+=(--keychain "$keychain")
 fi
 
-out="$project/build/proxy-helper-release"
+out="$project/build/macos/proxy-helper-release"
 destination="$out/clashy.app"
 mkdir -p "$out"
 stage=$(mktemp -d "$out/.package.XXXXXX")
@@ -122,16 +122,16 @@ done
 xcrun swiftc -parse-as-library -swift-version 6 -O -target "$arch-apple-macos27.0" \
     -module-cache-path "$out/ModuleCache" \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$info" \
-    Clashy/Core/ClashyError.swift Clashy/Core/ProxySettings.swift \
-    Clashy/Core/ProxyHelperProtocol.swift ProxyHelper/ProxyHelperMain.swift -o "$helper"
+    macos/Clashy/Core/ClashyError.swift macos/Clashy/Core/ProxySettings.swift \
+    macos/Clashy/Core/ProxyHelperProtocol.swift macos/ProxyHelper/ProxyHelperMain.swift -o "$helper"
 xcrun strip -D "$helper"
-/usr/bin/install -m 644 ProxyHelper/manage.sh "$app/Contents/Resources/ProxyHelper/manage.sh"
+/usr/bin/install -m 644 macos/ProxyHelper/manage.sh "$app/Contents/Resources/ProxyHelper/manage.sh"
 chmod -R a+rX "$app"
 /usr/bin/codesign "${signing[@]}" "$app/Contents/PlugIns/ClashyDockTile.docktileplugin"
 /usr/bin/codesign "${signing[@]}" --identifier "$identifier" "$helper"
 
 sign_and_archive() {
-    /usr/bin/codesign "${signing[@]}" --entitlements Support/Clashy.entitlements "$app"
+    /usr/bin/codesign "${signing[@]}" --entitlements macos/Support/Clashy.entitlements "$app"
     /usr/bin/codesign --verify --deep --strict "$app"
     "$helper" --verify-app "$app"
     /usr/bin/ditto -c -k --keepParent "$app" "$stage/$1"

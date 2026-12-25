@@ -1,0 +1,730 @@
+<UserControl
+    x:Class="Clashy.WorkspaceView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid RowDefinitions="44,*">
+        <Grid.Resources>
+            <DataTemplate x:Key="ProxyRow">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Padding="4,6" MinHeight="54">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Padding="7,4" FontSize="12" VerticalAlignment="Center"
+                            Style="{StaticResource SubtleButtonStyle}" />
+                </Grid>
+            </DataTemplate>
+            <Style x:Key="Card" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="20" />
+            </Style>
+            <Style x:Key="Hint" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+            <Style x:Key="Metric" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="25" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+            </Style>
+            <Style x:Key="Heading" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontSize" Value="16" />
+            </Style>
+            <Style x:Key="ColumnHeader" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Padding" Value="4,6" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+            </Style>
+            <Style x:Key="Cell" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Margin" Value="5,0,4,0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+        </Grid.Resources>
+
+        <Grid ColumnDefinitions="Auto,*">
+            <Button x:Name="PaneToggle" Style="{StaticResource SubtleButtonStyle}"
+                    Margin="6,0,2,0" Padding="9,7" AutomationProperties.Name="Toggle navigation"
+                    ToolTipService.ToolTip="Toggle navigation">
+                <FontIcon Glyph="&#xE700;" FontSize="16" />
+            </Button>
+            <Grid Grid.Column="1" x:Name="DragRegion" Background="Transparent">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="9">
+                    <Image x:Name="TitleIcon" Source="ms-appx:///Scout.png" Width="24" Height="24" />
+                    <TextBlock Text="Clashy" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <ProgressRing x:Name="Busy" Width="16" Height="16" IsActive="False" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+        <NavigationView x:Name="Nav" Grid.Row="1" IsTitleBarAutoPaddingEnabled="False"
+                        IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
+                        IsSettingsVisible="False" CompactModeThresholdWidth="580"
+                        ExpandedModeThresholdWidth="980" OpenPaneLength="208">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="Home" Content="Overview">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE80F;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="Proxies" Content="Proxies">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE968;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="Subscriptions" Content="Subscriptions">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8B7;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="Overwrites" Content="Overwrites">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE943;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="Clash" Content="Clash">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE9E9;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="Rules" Content="Rules">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="Connections" Content="Connections">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE839;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="Logs" Content="Logs">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE756;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <NavigationView.PaneFooter>
+                <Grid Margin="0,0,0,8" ColumnDefinitions="48,*,Auto">
+                    <Ellipse x:Name="StatusDot" Width="9" Height="9" />
+                    <StackPanel Grid.Column="1" x:Name="StatusLabel">
+                        <TextBlock Text="Clash core" FontWeight="SemiBold" FontSize="13" />
+                        <TextBlock x:Name="Phase" Style="{StaticResource Hint}" />
+                    </StackPanel>
+                    <Button Grid.Column="2" x:Name="ThemeButton" Style="{StaticResource SubtleButtonStyle}"
+                            AutomationProperties.Name="Switch theme" ToolTipService.ToolTip="Switch theme"
+                            Padding="8" Margin="0,0,12,0">
+                        <FontIcon x:Name="ThemeIcon" Glyph="&#xE708;" FontSize="16" />
+                    </Button>
+                </Grid>
+            </NavigationView.PaneFooter>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem x:Name="Settings" Content="Settings" Icon="Setting" />
+            </NavigationView.FooterMenuItems>
+
+            <Grid RowDefinitions="Auto,Auto,*" Padding="24,18,24,24">
+                <InfoBar x:Name="Alert" Grid.Row="1" Severity="Error" Margin="0,0,0,12" />
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="20" Margin="0,0,0,20">
+                    <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}"
+                               VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
+                    <SelectorBar x:Name="Mode" Grid.Column="1" VerticalAlignment="Center"
+                                 AutomationProperties.Name="Routing mode">
+                        <SelectorBarItem x:Name="RuleMode" Text="Rule" />
+                        <SelectorBarItem x:Name="GlobalMode" Text="Global" />
+                        <SelectorBarItem x:Name="DirectMode" Text="Direct" />
+                    </SelectorBar>
+                    <ToggleButton x:Name="ProxyButton" Grid.Column="2" Width="112"
+                                  ToolTipService.ToolTip="Use Clash as the Windows system proxy">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon x:Name="ProxyIcon" FontSize="14" />
+                            <TextBlock x:Name="ProxyState" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </ToggleButton>
+                </Grid>
+                <ScrollViewer Grid.Row="2" x:Name="OverviewPage" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16" MaxWidth="1150" HorizontalAlignment="Stretch">
+                        <Border Style="{StaticResource Card}">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="16">
+                                <Image x:Name="OverviewIcon" Source="ms-appx:///Scout.png" Width="56" Height="56" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="Clash core" FontSize="20" FontWeight="SemiBold" />
+                                        <Border x:Name="Badge" CornerRadius="12" Padding="10,3" VerticalAlignment="Center">
+                                            <TextBlock x:Name="CoreStatus" FontSize="12" FontWeight="SemiBold" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="CoreInfo" Style="{StaticResource Hint}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
+                                    <TextBlock Text="System Proxy" VerticalAlignment="Center" />
+                                    <ToggleSwitch x:Name="ProxySwitch" OnContent="" OffContent="" MinWidth="0" Width="46"
+                                                  AutomationProperties.Name="System proxy" />
+                                </StackPanel>
+                                <Border Grid.Column="3" Height="28" Width="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                                <Button Grid.Column="4" x:Name="CoreButton" Style="{StaticResource AccentButtonStyle}" MinWidth="130">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon x:Name="CoreIcon" FontSize="13" />
+                                        <TextBlock x:Name="CoreAction" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Border>
+                        <Border x:Name="SetupCard" Style="{StaticResource Card}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Get Started" Style="{StaticResource Heading}" />
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                    <FontIcon x:Name="BinaryCheck" FontSize="16" />
+                                    <TextBlock Grid.Column="1" Text="Clash core executable" VerticalAlignment="Center" />
+                                    <Button x:Name="SetupBinary" Grid.Column="2" Content="Choose Binary…" />
+                                </Grid>
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                    <FontIcon x:Name="ProfileCheck" FontSize="16" />
+                                    <TextBlock Grid.Column="1" Text="Subscription" VerticalAlignment="Center" />
+                                    <Button x:Name="SetupSubscription" Grid.Column="2" Content="Open Subscriptions" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE74B;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock Text="Download" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="Download" Style="{StaticResource Metric}" />
+                                    <TextBlock x:Name="Received" Style="{StaticResource Hint}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="1" Style="{StaticResource Card}">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE74A;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock Text="Upload" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="Upload" Style="{StaticResource Metric}" />
+                                    <TextBlock x:Name="Sent" Style="{StaticResource Hint}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" Style="{StaticResource Card}">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE839;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock Text="Connections" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="Count" Style="{StaticResource Metric}" />
+                                    <TextBlock Text="Active connections" Style="{StaticResource Hint}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="Active Subscription" FontWeight="SemiBold" />
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock x:Name="ActiveProfile" Style="{StaticResource Heading}" />
+                                            <TextBlock x:Name="ProfileInfo" Style="{StaticResource Hint}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" x:Name="Manage" Content="Manage" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="1" Style="{StaticResource Card}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="Routing" FontWeight="SemiBold" />
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock x:Name="CurrentMode" Style="{StaticResource Heading}" />
+                                            <TextBlock x:Name="RoutingHint" Style="{StaticResource Hint}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" x:Name="ViewRules" Content="View Rules" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid x:Name="ConnectionsPage" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock x:Name="ActiveCount" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBox Grid.Column="1" x:Name="Search" Width="210" PlaceholderText="Filter connections"
+                                 AutomationProperties.Name="Filter connections" />
+                        <Button Grid.Column="2" x:Name="CloseFiltered" Content="Close filtered" />
+                        <Button Grid.Column="3" x:Name="CloseAll" Content="Close All" />
+                    </Grid>
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
+                        <Grid RowDefinitions="Auto,1,*">
+                            <Grid x:Name="Headers" Margin="12,4,12,4" ColumnDefinitions="2.2*,1.2*,1.1*,1.3*,1.35*,1.1*,1*">
+                                <Button Style="{StaticResource ColumnHeader}" Content="Destination" />
+                                <Button Style="{StaticResource ColumnHeader}" Grid.Column="1" Content="Download" />
+                                <Button Style="{StaticResource ColumnHeader}" Grid.Column="2" Content="Upload" />
+                                <Button Style="{StaticResource ColumnHeader}" Grid.Column="3" Content="Process" />
+                                <Button Style="{StaticResource ColumnHeader}" Grid.Column="4" Content="Route" />
+                                <Button Style="{StaticResource ColumnHeader}" Grid.Column="5" Content="Received" />
+                                <Button Style="{StaticResource ColumnHeader}" Grid.Column="6" Content="Sent" />
+                            </Grid>
+                            <Border Grid.Row="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <ListView Grid.Row="2" x:Name="Sessions" SelectionMode="Single" AutomationProperties.Name="Active connections">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="MinHeight" Value="32" />
+                                        <Setter Property="Padding" Value="8,0" />
+                                        <Setter Property="Margin" Value="4,0" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="2.2*,1.2*,1.1*,1.3*,1.35*,1.1*,1*">
+                                            <TextBlock Style="{StaticResource Cell}" />
+                                            <TextBlock Grid.Column="1" Style="{StaticResource Cell}" />
+                                            <TextBlock Grid.Column="2" Style="{StaticResource Cell}" />
+                                            <TextBlock Grid.Column="3" Style="{StaticResource Cell}" />
+                                            <TextBlock Grid.Column="4" Style="{StaticResource Cell}" />
+                                            <TextBlock Grid.Column="5" Style="{StaticResource Cell}" />
+                                            <TextBlock Grid.Column="6" Style="{StaticResource Cell}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBlock x:Name="EmptyList" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                    </Border>
+                    <Grid Grid.Row="2" x:Name="Details" ColumnDefinitions="*,Auto" Visibility="Collapsed">
+                        <StackPanel Spacing="4">
+                            <TextBlock x:Name="Destination" FontWeight="SemiBold" />
+                            <TextBlock x:Name="ConnectionDetails" Style="{StaticResource Hint}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" x:Name="CloseOne" Content="Close Connection" />
+                    </Grid>
+                </Grid>
+
+                <ScrollViewer Grid.Row="2" x:Name="SettingsPage" Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="General" Style="{StaticResource Heading}" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="16">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="Appearance" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="Appearance" Grid.Column="1" Width="150" AutomationProperties.Name="Appearance">
+                                        <x:String>System</x:String><x:String>Light</x:String><x:String>Dark</x:String>
+                                    </ComboBox>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                                    <TextBlock Text="App icon" VerticalAlignment="Center" />
+                                    <Image Grid.Column="1" x:Name="IconPreview" Width="36" Height="36" />
+                                    <ComboBox Grid.Column="2" x:Name="IconPicker" Width="150" AutomationProperties.Name="App icon">
+                                        <x:String>Scout</x:String><x:String>Summit</x:String>
+                                        <x:String>Crest</x:String><x:String>Tidepool</x:String>
+                                    </ComboBox>
+                                </Grid>
+                                <Expander Header="Sidebar sections" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Text="Choose at least one section. Drag to reorder." Style="{StaticResource Hint}" />
+                                        <ListView x:Name="Sidebar" CanReorderItems="True" AllowDrop="True"
+                                                  SelectionMode="None" AutomationProperties.Name="Sidebar sections" />
+                                        <Button x:Name="ResetSidebar" Content="Restore Defaults" />
+                                    </StackPanel>
+                                </Expander>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                    <TextBlock Text="Show notification area icon" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" x:Name="ShowTray" AutomationProperties.Name="Show notification area icon" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                    <TextBlock Text="Close to notification area" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" x:Name="CloseToTray" AutomationProperties.Name="Close to notification area" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                    <TextBlock Text="Hide taskbar icon when the window is closed" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" x:Name="HideTaskbar" AutomationProperties.Name="Hide taskbar icon when the window is closed" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Startup" Style="{StaticResource Heading}" Margin="0,8,0,0" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                    <TextBlock Text="Launch Clashy at login" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" x:Name="Login" AutomationProperties.Name="Launch Clashy at login" />
+                                </Grid>
+                                <HyperlinkButton NavigateUri="ms-settings:startupapps" Content="Open Startup Apps settings" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                    <TextBlock Text="Always launch minimized" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" x:Name="Minimized" AutomationProperties.Name="Always launch minimized" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                    <TextBlock Text="Enable system proxy when the Clash core starts" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" x:Name="EnableOnStart" AutomationProperties.Name="Enable system proxy when the Clash core starts" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Subscriptions" Style="{StaticResource Heading}" Margin="0,8,0,0" />
+                        <Border Style="{StaticResource Card}">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                    <TextBlock Text="Fetch subscriptions directly without using a proxy" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" x:Name="DirectFetch" AutomationProperties.Name="Fetch subscriptions directly without using a proxy" />
+                                </Grid>
+                        </Border>
+                        <TextBlock Text="System Proxy" Style="{StaticResource Heading}" Margin="0,8,0,0" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                    <TextBlock Text="Restore system proxy when Clashy stops" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" x:Name="RestoreProxy" AutomationProperties.Name="Restore system proxy when Clashy stops" />
+                                </Grid>
+                                <TextBlock x:Name="RestoreWarning" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                           Text="Leaving the proxy on may interrupt connections until Clash restarts." />
+                                <TextBox x:Name="Bypass" Header="Bypass these addresses" AcceptsReturn="True" TextWrapping="Wrap"
+                                         MinHeight="90" PlaceholderText="Hosts, domain patterns or IPv4 CIDR ranges" />
+                                <TextBlock TextWrapping="Wrap" Text="Separate entries with commas, semicolons or new lines. Changes apply to the active system proxy." />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="SaveBypass" Content="Apply" Style="{StaticResource AccentButtonStyle}" />
+                                    <Button x:Name="RevertBypass" Content="Revert Edits" />
+                                    <Button x:Name="DefaultBypass" Content="Restore Defaults" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="About Clashy" Style="{StaticResource Heading}" Margin="0,8,0,0" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="8">
+                                <TextBlock x:Name="BuildInfo" TextWrapping="Wrap" />
+                                <HyperlinkButton NavigateUri="https://github.com/kya8/clashy" Content="Clashy on GitHub" />
+                                <TextBlock Text="Ctrl+Shift+R starts or stops Clash. Ctrl+, opens Settings. Press F1 for help." TextWrapping="Wrap" />
+                                <TextBlock Text="Automation commands" FontWeight="SemiBold" />
+                                <TextBlock FontFamily="Consolas" IsTextSelectionEnabled="True"
+                                           Text="Clashy.exe --mode rule|global|direct&#x0a;Clashy.exe --system-proxy on|off" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <ScrollViewer Grid.Row="2" x:Name="SubscriptionPage" Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                            <ComboBox x:Name="ProfilePicker" HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="Subscription" PlaceholderText="No subscriptions" />
+                            <Button Grid.Column="1" x:Name="RefreshAll" Content="Refresh All" />
+                            <Button Grid.Column="2" x:Name="NewProfile" Content="Add Subscription" />
+                        </Grid>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="14">
+                                <TextBlock x:Name="ProfileHeading" Style="{StaticResource Heading}" />
+                                <StackPanel Spacing="6">
+                                    <TextBlock x:Name="Updated" Style="{StaticResource Hint}" />
+                                    <TextBlock x:Name="RefreshError" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="DuplicateProfile" Content="Duplicate" />
+                                        <Button x:Name="RevealProfile" Content="Reveal Config File" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBox x:Name="ProfileName" Header="Name" PlaceholderText="Subscription name" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <TextBox x:Name="Source" Header="Subscription URL or file"
+                                             PlaceholderText="https:// or a local YAML file" />
+                                    <Button Grid.Column="1" x:Name="BrowseProfile" Content="Choose File…" VerticalAlignment="Bottom" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="Auto-refresh" />
+                                        <TextBlock Text="Interval in hours. Enter 0 to disable." Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                    <TextBox Grid.Column="1" x:Name="Interval" Width="105" VerticalAlignment="Center"
+                                             InputScope="Number" AutomationProperties.Name="Refresh interval in hours" />
+                                </Grid>
+                                <Expander x:Name="AssignmentPanel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <StackPanel Spacing="6">
+                                        <TextBlock x:Name="AssignmentHint" TextWrapping="Wrap" Style="{StaticResource Hint}" />
+                                        <StackPanel x:Name="AssignmentsList" />
+                                    </StackPanel>
+                                </Expander>
+                                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
+                                    <Button x:Name="SaveProfile" Style="{StaticResource AccentButtonStyle}" />
+                                    <Button x:Name="ActivateProfile" Grid.Column="1" Content="Activate" />
+                                    <Button x:Name="RefreshProfile" Grid.Column="2" Content="Refresh" />
+                                    <Button x:Name="RemoveProfile" Grid.Column="4" Content="Remove">
+                                        <Button.Flyout>
+                                            <Flyout>
+                                                <StackPanel Spacing="12">
+                                                    <TextBlock Text="Remove this subscription and its cached copy?" />
+                                                    <Button x:Name="ConfirmRemove" Content="Remove subscription" />
+                                                </StackPanel>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid Grid.Row="2" x:Name="ProxyPage" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="12">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="ProxyFilter" PlaceholderText="Filter proxies" AutomationProperties.Name="Filter proxies" />
+                        <Button Grid.Column="1" x:Name="TestGroup" Content="Test Latency" />
+                        <ComboBox Grid.Column="2" x:Name="ProxyLayout" AutomationProperties.Name="View as">
+                            <x:String>Lines</x:String><x:String>Cards</x:String>
+                        </ComboBox>
+                        <Button Grid.Column="3" x:Name="RefreshGroups" Content="Refresh" />
+                    </Grid>
+                    <Grid x:Name="ProxyColumns" Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="GroupColumn" Width="2*" MinWidth="150" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition x:Name="TargetColumn" Width="3*" MinWidth="250" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource Card}" Padding="8">
+                            <Grid RowDefinitions="Auto,*">
+                                <TextBlock x:Name="GroupCount" FontWeight="SemiBold" Margin="10,6,0,12" />
+                                <ListView Grid.Row="1" x:Name="Groups" AutomationProperties.Name="Proxy groups">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Padding="0,7" Spacing="2">
+                                                <TextBlock Text="{Binding}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Style="{StaticResource Hint}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </Grid>
+                        </Border>
+                        <Thumb Grid.Column="1" x:Name="GroupDivider" Background="Transparent"
+                               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.Name="Groups column width">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Grid Background="Transparent">
+                                        <Border Background="{ThemeResource ControlStrongFillColorDefaultBrush}" Width="3" Height="38" CornerRadius="2" />
+                                    </Grid>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                        <Border Grid.Column="2" Style="{StaticResource Card}" Padding="8">
+                            <Grid RowDefinitions="Auto,Auto,*">
+                                <Button x:Name="CurrentTarget" Style="{ThemeResource SubtleButtonStyle}"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                        ToolTipService.ToolTip="Scroll to the current target" />
+                                <TextBlock Grid.Row="1" x:Name="ProxyHint" Margin="11,2,8,6" Style="{StaticResource Hint}" />
+                                <ListView Grid.Row="2" x:Name="Targets" AutomationProperties.Name="Proxy targets"
+                                          ItemTemplate="{StaticResource ProxyRow}" IsItemClickEnabled="True" />
+                                <GridView Grid.Row="2" x:Name="TargetCards" AutomationProperties.Name="Proxy cards"
+                                          ItemTemplate="{StaticResource ProxyRow}" IsItemClickEnabled="True">
+                                    <GridView.ItemContainerStyle>
+                                        <Style TargetType="GridViewItem">
+                                            <Setter Property="Width" Value="208" />
+                                            <Setter Property="Margin" Value="4" />
+                                            <Setter Property="Padding" Value="6" />
+                                            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                                            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                                            <Setter Property="BorderThickness" Value="1" />
+                                            <Setter Property="CornerRadius" Value="7" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        </Style>
+                                    </GridView.ItemContainerStyle>
+                                </GridView>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <Grid Grid.Row="2" x:Name="OverwritePage" Visibility="Collapsed">
+                    <Grid x:Name="OverwriteLibrary" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <TextBlock Text="Lower priorities run first. Ties are sorted by name."
+                                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button x:Name="NewOverwrite" Content="Add Overwrite" Grid.Column="1"
+                                    Style="{StaticResource AccentButtonStyle}" />
+                        </Grid>
+                        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="6">
+                            <Grid>
+                                <ListView x:Name="OverwriteList" AutomationProperties.Name="Saved overwrites" />
+                                <StackPanel x:Name="NoOverwrites" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+                                    <FontIcon Glyph="&#xE943;" FontSize="30" />
+                                    <TextBlock Text="No overwrites" Style="{StaticResource Heading}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Add a YAML overlay or JavaScript to customize your subscriptions."
+                                               TextWrapping="Wrap" Style="{StaticResource Hint}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Grid Grid.Row="2" x:Name="OverwriteActions" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+                            <Button x:Name="EditOverwrite" Content="Edit" />
+                            <Button Grid.Column="1" x:Name="DuplicateOverwrite" Content="Duplicate" />
+                            <Button Grid.Column="3" x:Name="RemoveOverwrite" Content="Remove">
+                                <Button.Flyout>
+                                    <Flyout>
+                                        <StackPanel Spacing="12" MaxWidth="320">
+                                            <TextBlock x:Name="RemovalQuestion" TextWrapping="Wrap" />
+                                            <Button x:Name="ConfirmOverwriteRemoval" Content="Remove overwrite" />
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                        </Grid>
+                    </Grid>
+                    <Grid x:Name="OverwriteEditor" Visibility="Collapsed" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
+                        <Grid ColumnDefinitions="*,108,170" ColumnSpacing="12">
+                            <TextBox x:Name="OverwriteName" Header="Name" PlaceholderText="Overwrite name" />
+                            <TextBox x:Name="Priority" Grid.Column="1" Header="Priority" InputScope="Number"
+                                     ToolTipService.ToolTip="Higher priorities run later" />
+                            <ComboBox x:Name="FormatPicker" Grid.Column="2" Header="Format" HorizontalAlignment="Stretch">
+                                <x:String>YAML Overlay</x:String>
+                                <x:String>JavaScript</x:String>
+                            </ComboBox>
+                        </Grid>
+                        <StackPanel Grid.Row="1" Spacing="2">
+                            <CheckBox x:Name="GlobalOverwrite" Content="Apply to all subscriptions" />
+                            <TextBlock x:Name="GlobalWarning" Text="Saving as global removes individual subscription assignments."
+                                       Visibility="Collapsed" Style="{StaticResource Hint}" />
+                        </StackPanel>
+                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <TextBlock x:Name="SourceHint" VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource Hint}" />
+                            <Button x:Name="OverlayHelp" Grid.Column="1" Content="YAML syntax">
+                                <Button.Flyout>
+                                    <Flyout>
+                                        <StackPanel Spacing="10" Width="325">
+                                            <TextBlock Text="YAML overlay syntax" Style="{StaticResource Heading}" />
+                                            <TextBlock TextWrapping="Wrap" Text="Clashy runs these operations in order, then applies your Clash settings." />
+                                            <TextBlock TextWrapping="Wrap" Text="merge updates nested keys. Scalars and lists replace existing values." />
+                                            <TextBlock TextWrapping="Wrap" Text="prepend and append insert items into lists, creating missing lists and parent mappings." />
+                                            <TextBlock TextWrapping="Wrap" Text="remove deletes the listed keys. Clashy ignores missing fields." />
+                                            <TextBlock TextWrapping="Wrap" Text="Paths follow mapping keys, as in /dns/nameserver. Use ~1 for a slash in a key and ~0 for a tilde." />
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                        </Grid>
+                        <RichEditBox x:Name="OverwriteSource" x:Load="False" Grid.Row="3" AcceptsReturn="True" FontFamily="Consolas"
+                                     IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" TextWrapping="NoWrap"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     AutomationProperties.Name="Overwrite source" />
+                        <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                            <Button x:Name="InsertExample" Content="Insert Example" ToolTipService.ToolTip="Replace the source with an example" />
+                            <Button Grid.Column="2" x:Name="CancelOverwrite" Content="Cancel" />
+                            <Button Grid.Column="3" x:Name="SaveOverwrite" Content="Save" Style="{StaticResource AccentButtonStyle}" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <ScrollViewer Grid.Row="2" x:Name="ClashPage" Visibility="Collapsed">
+                    <StackPanel Spacing="14">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Clash core" Style="{StaticResource Heading}" />
+                                <TextBlock x:Name="BinaryLabel" Style="{StaticResource Hint}" />
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                    <TextBox x:Name="Binary" AutomationProperties.Name="Clash core executable" />
+                                    <Button Grid.Column="1" x:Name="BrowseCore" Content="Choose…" />
+                                    <Button Grid.Column="2" x:Name="UseBundled" Content="Use Bundled" />
+                                </Grid>
+                                <TextBlock Text="Changing the executable takes effect at the next start." Style="{StaticResource Hint}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Configuration overrides" Style="{StaticResource Heading}" />
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                                    <ComboBox x:Name="Routing" Header="Routing mode" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>Rule</x:String>
+                                        <x:String>Global</x:String><x:String>Direct</x:String>
+                                    </ComboBox>
+                                    <ComboBox x:Name="Level" Grid.Column="1" Header="Log level" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>info</x:String><x:String>warning</x:String>
+                                        <x:String>error</x:String><x:String>debug</x:String><x:String>silent</x:String>
+                                    </ComboBox>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                    <TextBox x:Name="Mixed" Header="Mixed port" PlaceholderText="Default" VerticalAlignment="Bottom" />
+                                    <StackPanel Grid.Column="1" Spacing="4">
+                                        <CheckBox x:Name="HttpEnabled" Content="HTTP port" IsChecked="True" />
+                                        <TextBox x:Name="HttpPort" PlaceholderText="Default" AutomationProperties.Name="HTTP port" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="4">
+                                        <CheckBox x:Name="SocksEnabled" Content="SOCKS port" IsChecked="True" />
+                                        <TextBox x:Name="Socks" PlaceholderText="Default" AutomationProperties.Name="SOCKS port" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="Leave ports blank to inherit. Uncheck a listener to remove it, or use 0 to disable the mixed port." TextWrapping="Wrap" Style="{StaticResource Hint}" />
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                    <ComboBox x:Name="AllowLan" Header="Allow LAN" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>On</x:String><x:String>Off</x:String>
+                                    </ComboBox>
+                                    <ComboBox x:Name="Ipv6" Grid.Column="1" Header="IPv6" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>On</x:String><x:String>Off</x:String>
+                                    </ComboBox>
+                                    <ComboBox x:Name="Tcp" Grid.Column="2" Header="TCP concurrent" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>On</x:String><x:String>Off</x:String>
+                                    </ComboBox>
+                                </Grid>
+                                <TextBox x:Name="LanRanges" Header="Allowed LAN IP ranges" MinHeight="82" AcceptsReturn="True"
+                                         PlaceholderText="One IPv4 or IPv6 CIDR per line, e.g. 192.168.1.0/24 or fd00::/8" />
+                                <TextBlock TextWrapping="Wrap" Text="Leave blank to inherit. Include the loopback range when using the system proxy." />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="ApplyOptions" Content="Apply" Style="{StaticResource AccentButtonStyle}" />
+                            <Button x:Name="RevertOptions" Content="Revert Edits" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid Grid.Row="2" x:Name="TextPage" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="Filter" PlaceholderText="Filter" AutomationProperties.Name="Filter items" />
+                        <Button x:Name="RefreshRules" Grid.Column="1" Content="Refresh" />
+                        <StackPanel Grid.Column="2" x:Name="LogTools" Orientation="Horizontal" Spacing="10">
+                            <ComboBox x:Name="LogLevel" SelectedIndex="0" Width="110" AutomationProperties.Name="Log level">
+                                <x:String>All</x:String><x:String>Debug</x:String><x:String>Info</x:String>
+                                <x:String>Warning</x:String><x:String>Error</x:String><x:String>Core</x:String>
+                            </ComboBox>
+                            <ToggleSwitch x:Name="Follow" IsOn="True" OnContent="Follow" OffContent="Follow"
+                                          AutomationProperties.Name="Follow logs" />
+                            <Button x:Name="ClearLogs" Content="Clear" />
+                        </StackPanel>
+                    </Grid>
+                    <Border Style="{StaticResource Card}" Grid.Row="1" Padding="6">
+                        <Grid>
+                            <Grid x:Name="RuleTable" RowDefinitions="Auto,*">
+                                <Grid ColumnDefinitions="72,1.2*,2.5*,1.4*" Padding="10,6,18,10">
+                                    <TextBlock Text="Order" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="1" Text="Type" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="2" Text="Value" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="3" Text="Policy" FontWeight="SemiBold" />
+                                </Grid>
+                                <ListView x:Name="RuleRows" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="Routing rules">
+                                    <ListView.ItemContainerStyle>
+                                        <Style TargetType="ListViewItem">
+                                            <Setter Property="Padding" Value="5,0,13,0" />
+                                            <Setter Property="MinHeight" Value="32" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        </Style>
+                                    </ListView.ItemContainerStyle>
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid ColumnDefinitions="72,1.2*,2.5*,1.4*">
+                                                <TextBlock Style="{StaticResource Cell}" />
+                                                <TextBlock Style="{StaticResource Cell}" Grid.Column="1" />
+                                                <TextBlock Style="{StaticResource Cell}" Grid.Column="2" IsTextSelectionEnabled="True" />
+                                                <TextBlock Style="{StaticResource Cell}" Grid.Column="3" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </Grid>
+                            <ListView x:Name="Lines" SelectionMode="None" AutomationProperties.Name="Messages">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="13"
+                                                   IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <Grid Grid.Row="2" x:Name="Pages" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock x:Name="PageCount" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="FirstPage" Content="First" />
+                            <Button x:Name="Previous" Content="Previous" />
+                            <TextBox x:Name="Jump" Width="65" AutomationProperties.Name="Page" />
+                            <TextBlock x:Name="PageTotal" VerticalAlignment="Center" />
+                            <Button x:Name="Next" Content="Next" />
+                            <Button x:Name="LastPage" Content="Last" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </NavigationView>
+    </Grid>
+</UserControl>

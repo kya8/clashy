@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.21)
+project(clashy_shared LANGUAGES C CXX)
+
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib")
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "")
+set(BUILD_TESTING OFF CACHE BOOL "")
+set(QJS_ENABLE_INSTALL OFF CACHE BOOL "")
+add_subdirectory(../ThirdParty/libyaml libyaml EXCLUDE_FROM_ALL)
+add_subdirectory(../ThirdParty/quickjs quickjs EXCLUDE_FROM_ALL)
+
+add_library(clashy_shared STATIC model.cpp network.cpp configuration.cpp javascript.cpp)
+target_compile_features(clashy_shared PUBLIC cxx_std_20)
+target_include_directories(clashy_shared PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_link_libraries(clashy_shared PRIVATE yaml qjs)
+if(MSVC)
+    target_compile_options(clashy_shared PRIVATE /utf-8 /W4 /permissive-)
+endif()

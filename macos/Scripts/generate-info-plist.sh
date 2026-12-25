@@ -14,7 +14,7 @@ plutil -insert ClashyBuildType -string "$build_type" -o "$2" "$1"
 
 version=Unknown
 short_version=0.0.0
-if [[ -e .git ]]; then
+if [[ -e ../.git ]]; then
     commit_date=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d HEAD)
     plutil -insert ClashyCommitDate -string "$commit_date" "$2"
 

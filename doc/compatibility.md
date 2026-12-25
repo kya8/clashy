@@ -33,14 +33,14 @@ before v1.0.0 or whenever we increment the major version.
   the first `.settings` build, `v0.3.0-1-g55c7aa8`.
 - **Update requirements.** A helper without `.settings` or below the
   [minimum version](development.md#helper-versions) requires an update.
-  Until then, [`SystemProxy`](../Clashy/Core/SystemProxy.swift) uses macOS
-  authorization. Older compatible helpers remain usable.
+  Until then, [`SystemProxy`](../macos/Clashy/Core/SystemProxy.swift) uses
+  macOS authorization. Older compatible helpers remain usable.
 - **Legacy journals.** On install, update or removal,
-  [`manage.sh`](../ProxyHelper/manage.sh) deletes `system-proxy.plist` and
-  `system-proxy.plist.kept` from the old helper’s state directory without
+  [`manage.sh`](../macos/ProxyHelper/manage.sh) deletes `system-proxy.plist`
+  and `system-proxy.plist.kept` from the old helper’s state directory without
   applying them to network settings.
 
-[files]: ../Clashy/Core/AppFiles.swift
-[config]: ../Clashy/Core/Configuration.swift
-[protocol]: ../Clashy/Core/ProxyHelperProtocol.swift
-[install]: ../Clashy/Core/ProxyHelperInstallation.swift
+[files]: ../macos/Clashy/Core/AppFiles.swift
+[config]: ../macos/Clashy/Core/Configuration.swift
+[protocol]: ../macos/Clashy/Core/ProxyHelperProtocol.swift
+[install]: ../macos/Clashy/Core/ProxyHelperInstallation.swift

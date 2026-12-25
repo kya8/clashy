@@ -1,0 +1,7 @@
+namespace Clashy
+{
+    [default_interface]
+    runtimeclass WorkspaceView : Microsoft.UI.Xaml.Controls.UserControl
+    {
+    }
+}

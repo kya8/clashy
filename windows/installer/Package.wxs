@@ -1,0 +1,73 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Clashy" Manufacturer="kya8" Version="$(AppVersion)" Scope="perUser"
+           UpgradeCode="6EB115BA-E01B-4D6B-9ED4-12591C0860E1">
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Clashy is already installed." />
+    <Icon Id="Clashy.ico" SourceFile="$(sys.SOURCEFILEDIR)..\Clashy.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Clashy.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/kya8/clashy" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="WINDOWS_BUILD">
+      <RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR 22000 &lt;= WINDOWS_BUILD" Message="Clashy requires Windows 11 or later." />
+
+    <Property Id="INSTALLCORE" Secure="yes" />
+    <Property Id="PREVIOUSCORE">
+      <RegistrySearch Id="ReadCore" Root="HKCU" Key="Software\Clashy\Installer"
+                      Name="ClashCore" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="INSTALLCORE" Value="1" After="AppSearch" Sequence="first"
+                 Condition="NOT INSTALLCORE AND (PREVIOUSCORE OR (NOT Installed AND NOT WIX_UPGRADE_DETECTED))" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Clashy">
+          <Component Id="Application" Guid="F8304F10-DB9F-4CDB-B957-8E1077EBDA0E">
+            <RegistryValue Root="HKCU" Key="Software\Clashy\Installer" Name="Path" Type="string"
+                           Value="[INSTALLFOLDER]" KeyPath="yes" />
+            <RemoveFolder Id="RemoveApplicationFolder" On="uninstall" />
+            <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+            <File Id="ClashyExe" Source="$(AppDir)\Clashy.exe">
+              <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Clashy"
+                        WorkingDirectory="INSTALLFOLDER" Icon="Clashy.ico" />
+            </File>
+            <?include $(Payload)\AppFiles.wxi ?>
+          </Component>
+          <Directory Id="CoreFolder" Name="Core">
+            <Component Id="ClashCore" Guid="ED58289C-2648-428F-9229-98E67B63436C"
+                       Condition="INSTALLCORE = &quot;1&quot;">
+              <RegistryValue Root="HKCU" Key="Software\Clashy\Installer" Name="ClashCore"
+                             Type="string" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="RemoveCoreFolder" On="uninstall" />
+              <File Source="$(AppDir)\Core\mihomo.exe" />
+              <File Source="$(AppDir)\Core\LICENSE.txt" />
+              <File Source="$(AppDir)\Core\Notices.txt" />
+            </Component>
+          </Directory>
+          <?include $(Payload)\Subfolders.wxi ?>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="PREVIOUSSHORTCUT">
+      <RegistrySearch Id="ReadDesktopShortcut" Root="HKCU" Key="Software\Clashy\Installer"
+                      Name="DesktopShortcut" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="DESKTOPSHORTCUT" Value="1" After="AppSearch" Sequence="first"
+                 Condition="PREVIOUSSHORTCUT AND NOT DESKTOPSHORTCUT" />
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Condition="DESKTOPSHORTCUT = &quot;1&quot;">
+        <Shortcut Id="DesktopLink" Name="Clashy" Target="[INSTALLFOLDER]Clashy.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="Clashy.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Clashy\Installer" Name="DesktopShortcut"
+                       Type="string" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <UIRef Id="ClashyUI" />
+  </Package>
+</Wix>

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|ARM64"><Configuration>Debug</Configuration><Platform>ARM64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64"><Configuration>Release</Configuration><Platform>ARM64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{C098C300-A701-4B51-9E32-8394905C9D03}</ProjectGuid>
+    <RootNamespace>Clashy</RootNamespace>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <WindowsTargetPlatformMinVersion>10.0.22000.0</WindowsTargetPlatformMinVersion>
+    <AppContainerApplication>false</AppContainerApplication>
+    <AppxPackage>false</AppxPackage>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKMLAutoInitialize>false</WindowsAppSDKMLAutoInitialize>
+    <UseWinUI>true</UseWinUI>
+    <WebView2UseWinRT>true</WebView2UseWinRT>
+    <CppWinRTOptimized>true</CppWinRTOptimized>
+    <CppWinRTRootNamespaceAutoMerge>true</CppWinRTRootNamespaceAutoMerge>
+    <MinimalCoreWin>true</MinimalCoreWin>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+    <NuGetTargetMoniker>native,Version=v0.0</NuGetTargetMoniker>
+    <NuGetTargetPlatformIdentifier>Windows</NuGetTargetPlatformIdentifier>
+    <NuGetTargetPlatformVersion>$(WindowsTargetPlatformVersion)</NuGetTargetPlatformVersion>
+    <BuildRoot>$(MSBuildThisFileDirectory)..\build\windows\</BuildRoot>
+    <BuildRoot Condition="'$(WindowsAppSDKSelfContained)'=='true'">$(BuildRoot)installer\</BuildRoot>
+    <BaseIntermediateOutputPath>$(BuildRoot)obj\</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" Condition="'$(WindowsAppSDKSelfContained)'!='true'" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" Condition="'$(WindowsAppSDKSelfContained)'=='true'" />
+    <PackageReference Include="Microsoft.Windows.CppWinRT" Version="3.1.261203.4" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <DesktopCompatible>true</DesktopCompatible>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+    <LinkIncremental Condition="'$(Configuration)'=='Release'">false</LinkIncremental>
+    <OutDir>$(BuildRoot)$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(BaseIntermediateOutputPath)$(Platform)\$(Configuration)\</IntDir>
+    <SharedBuild>$(MSBuildThisFileDirectory)..\build\windows\shared\$(Platform)</SharedBuild>
+    <GeneratedFilesDir>$(IntDir)Generated Files\</GeneratedFilesDir>
+    <XamlGeneratedOutputPath>$(GeneratedFilesDir)</XamlGeneratedOutputPath>
+    <XamlSavedStateFilePath>$(GeneratedFilesDir)XamlSaveStateFile.xml</XamlSavedStateFilePath>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <PreprocessorDefinitions Condition="'$(ClashyRevision)'!=''">CLASHY_REVISION=L"$(ClashyRevision)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <WarningLevel>Level4</WarningLevel>
+      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <EnableCOMDATFolding Condition="'$(Configuration)'=='Release'">true</EnableCOMDATFolding>
+      <OptimizeReferences Condition="'$(Configuration)'=='Release'">true</OptimizeReferences>
+      <StackReserveSize>8388608</StackReserveSize>
+      <AdditionalLibraryDirectories>$(SharedBuild)\lib\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>clashy_shared.lib;yaml.lib;qjs.lib;comctl32.lib;shell32.lib;winhttp.lib;wininet.lib;ws2_32.lib;iphlpapi.lib;bcrypt.lib;ole32.lib;advapi32.lib;gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Clashy.rc" />
+    <Manifest Include="app.manifest" />
+    <ApplicationDefinition Include="App.xaml" />
+    <Page Include="MainWindow.xaml" />
+    <Page Include="WorkspaceView.xaml" />
+    <Midl Include="MainWindow.idl" />
+    <Midl Include="WorkspaceView.idl" />
+    <ClInclude Include="pch.h" />
+    <ClInclude Include="Client.hpp" />
+    <ClInclude Include="Core.hpp" />
+    <ClInclude Include="Storage.hpp" />
+    <ClInclude Include="Proxy.hpp" />
+    <ClInclude Include="Tray.hpp" />
+    <ClInclude Include="App.xaml.h" />
+    <ClInclude Include="MainWindow.xaml.h" />
+    <ClInclude Include="WorkspaceView.xaml.h" />
+    <ClCompile Include="pch.cpp">
+      <PrecompiledHeader>Create</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="Core.cpp" />
+    <ClCompile Include="Storage.cpp" />
+    <ClCompile Include="Proxy.cpp" />
+    <ClCompile Include="Client.cpp" />
+    <ClCompile Include="Tray.cpp" />
+    <ClCompile Include="App.xaml.cpp" />
+    <ClCompile Include="MainWindow.xaml.cpp" />
+    <ClCompile Include="WorkspaceView.xaml.cpp" />
+    <ClCompile Include="Preferences.cpp" />
+    <ClCompile Include="Proxies.cpp" />
+    <ClCompile Include="LiveViews.cpp" />
+    <ClCompile Include="Overwrites.cpp" />
+    <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
+    <ClCompile Include="$(GeneratedFilesDir)XamlTypeInfo.Impl.g.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- Invoke the Windows App SDK's XAML compiler from a desktop C++ project. -->
+  <PropertyGroup>
+    <BeforeClCompileTargets>$(BeforeClCompileTargets);MarkupCompilePass1;MarkupCompilePass2</BeforeClCompileTargets>
+  </PropertyGroup>
+  <Target Name="DesktopXamlReferences" BeforeTargets="MarkupCompilePass2">
+    <ItemGroup>
+      <XamlReferencesToCompile Include="@(CppWinRTDirectWinMDReferences);@(CppWinRTPlatformWinMDReferences)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="BuildSharedLibrary" BeforeTargets="Link">
+    <Exec Command="cmake -S &quot;$(MSBuildThisFileDirectory)..\clashy&quot; -B &quot;$(SharedBuild)&quot; -G &quot;Visual Studio 18 2026&quot; -A $(Platform) --log-level=WARNING" />
+    <Exec Command="cmake --build &quot;$(SharedBuild)&quot; --config $(Configuration) --target clashy_shared --parallel" />
+  </Target>
+  <Target Name="CopyDesktopXaml" AfterTargets="Build">
+    <Copy SourceFiles="@(_GeneratedXbfFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\macos\Clashy\Assets.xcassets\AppIcon.appiconset\AppIcon-128.png"
+          DestinationFiles="$(OutDir)Scout.png" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\macos\Clashy\Assets.xcassets\Summit.imageset\Summit@2x.png"
+          DestinationFiles="$(OutDir)Summit.png" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\macos\Clashy\Assets.xcassets\Crest.imageset\Crest@2x.png"
+          DestinationFiles="$(OutDir)Crest.png" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\macos\Clashy\Assets.xcassets\Tidepool.imageset\Tidepool@2x.png"
+          DestinationFiles="$(OutDir)Tidepool.png" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\ThirdParty\libyaml\License" DestinationFiles="$(OutDir)libyaml-LICENSE.txt"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\ThirdParty\quickjs\LICENSE" DestinationFiles="$(OutDir)quickjs-LICENSE.txt"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\LICENSE" DestinationFiles="$(OutDir)LICENSE.txt" SkipUnchangedFiles="true" />
+  </Target>
+  <Import Project="$(VCInstallDir)Auxiliary\Build\Microsoft.VCRedistVersion.$(PlatformToolset).default.props"
+          Condition="'$(WindowsAppSDKSelfContained)'=='true'" />
+  <Target Name="InstallerRuntime" AfterTargets="Build" Condition="'$(WindowsAppSDKSelfContained)'=='true'">
+    <ItemGroup>
+      <DesktopCRT Include="$(VCInstallDir)Redist\MSVC\$(VCToolsRedistVersion)\$(Platform)\Microsoft.VC*.CRT\*.dll" />
+    </ItemGroup>
+    <Error Condition="'@(DesktopCRT)'==''" Text="The Visual C++ runtime for $(Platform) is missing." />
+    <Copy SourceFiles="@(DesktopCRT)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <WriteLinesToFile File="$(OutDir)runtime.txt" Overwrite="true"
+        Lines="@(FileWrites->'%(FullPath)');@(ReferenceCopyLocalPaths->'$(OutDir)%(DestinationSubDirectory)%(Filename)%(Extension)');@(DesktopCRT->'$(OutDir)%(Filename)%(Extension)')" />
+  </Target>
+</Project>

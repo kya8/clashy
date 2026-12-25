@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-project=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+project=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 mkdir "$1"
 out=$(cd "$1" && pwd -P)
 cd "$project/ThirdParty/mihomo"

@@ -15,14 +15,14 @@ git submodule update --init -- ThirdParty/libyaml
 ```
 
 The script builds static libyaml with CMake, falling back to Xcode's C
-compiler. Xcode can then use the library in `build/deps/libyaml`. Set
+compiler. Xcode can then use the library in `build/macos/deps/libyaml`. Set
 `LIBYAML_PREFIX` to use an existing static installation instead.
 
 Run `./build.sh` for Debug or `./build.sh release` for Release. Both put
-`clashy.app` in `build/Build/Products/<configuration>`, link libyaml
+`clashy.app` in `build/macos/Build/Products/<configuration>`, link libyaml
 statically and use a separately supplied core.
 
-Run `./build.sh unsigned` to reproduce the CI archive in `build/ci/`.
+Run `./build.sh unsigned` to reproduce the CI archive in `build/macos/ci/`.
 
 ## Package the optional privileged proxy helper
 
@@ -43,7 +43,8 @@ self-signed builds.
 Replace `Clashy Release` with the certificate’s name or fingerprint. If the
 identity lives in a separate keychain, pass its path after the identity.
 
-The packaged app is in `build/proxy-helper-release/clashy.app`. Follow the
+The packaged app is in `build/macos/proxy-helper-release/clashy.app`.
+Follow the
 [helper setup instructions](usage.md#optional-privileged-proxy-helper)
 to install the helper from that app.
 
@@ -71,7 +72,7 @@ long as the binary is offered.
 ### Helper versions
 
 Packaging embeds the app’s `git describe` version in the helper. Maintain
-two thresholds by hand in `Support/Info.plist` using an annotated release
+two thresholds by hand in `macos/Support/Info.plist` using an annotated release
 tag or the output of `git describe --match 'v[0-9]*.[0-9]*.[0-9]*' <commit>`.
 
 - Set `ClashyMinimumHelperVersion` to the earliest compatible helper.

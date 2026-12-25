@@ -4,3 +4,6 @@
 [submodule "ThirdParty/mihomo"]
 	path = ThirdParty/mihomo
 	url = https://github.com/MetaCubeX/mihomo.git
+[submodule "ThirdParty/quickjs"]
+	path = ThirdParty/quickjs
+	url = https://github.com/quickjs-ng/quickjs.git
