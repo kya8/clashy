@@ -8,7 +8,7 @@ struct OverwritesView: View {
     var body: some View {
         VStack(spacing: 0) {
             PageControls {
-                Text("Higher priorities run first. Ties are sorted by name.")
+                Text("Lower priorities run first. Ties are sorted by name.")
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Add Overwrite", systemImage: "plus") { editor = ConfigOverwrite() }
@@ -134,7 +134,7 @@ private struct OverwriteEditor: View {
                 TextField("Name", text: $draft.name)
                 LabeledContent("Priority") {
                     TextField("Priority", text: $priority).labelsHidden().frame(width: 90)
-                    Text(number == nil ? "Enter a whole number ≥ 0" : "Higher priorities run first")
+                    Text(number == nil ? "Enter a whole number ≥ 0" : "Higher priorities run later")
                         .foregroundStyle(number == nil ? Color.red : .secondary)
                 }
                 HStack {
@@ -208,7 +208,7 @@ private struct YAMLOverlayHelp: View {
             Text("YAML Overlay Syntax").font(.title2.weight(.semibold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Clashy runs higher priorities first, sorting ties by name, then applies your Clash core overrides. Each YAML overlay runs these operations in the order shown.")
+                    Text("Clashy runs lower priorities first, sorting ties by name, then applies your Clash core overrides. Each YAML overlay runs these operations in the order shown.")
                     Text("**merge** updates nested mappings. Scalars, lists, and nulls replace the values at their keys.")
                     Text("**prepend** and **append** map configuration paths to lists. They insert items in the order you write them and create lists at missing paths.")
                     Text("**remove** takes a list of paths to delete. Missing fields are ignored.")

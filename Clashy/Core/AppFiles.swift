@@ -43,7 +43,7 @@ struct ConfigOverwrite: Codable, Identifiable, Equatable {
     var source = ""
 
     static func runs_before(_ lhs: Self, _ rhs: Self) -> Bool {
-        lhs.priority == rhs.priority ? lhs.name < rhs.name : lhs.priority > rhs.priority
+        lhs.priority == rhs.priority ? lhs.name < rhs.name : lhs.priority < rhs.priority
     }
 }
 

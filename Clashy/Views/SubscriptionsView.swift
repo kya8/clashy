@@ -259,7 +259,7 @@ private struct SubscriptionOverwrites: View {
                     .frame(height: CGFloat(min(overwrites.count, 6) * 36))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.12)) }
-                    Text("Highest priority first, then by name. Global overwrites are always included.")
+                    Text("Lowest priority first, then by name. Global overwrites are always included.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.top, 6)
