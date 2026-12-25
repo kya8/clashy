@@ -95,6 +95,7 @@ jobs:
       tag: ${{ needs.candidate.outputs.tag }}
 
   release:
+    name: Build macOS and publish release
     needs: [candidate, windows]
     if: github.ref == 'refs/heads/release' && !github.event.deleted
     runs-on: xcode-27
@@ -171,7 +172,7 @@ jobs:
           archive="$out/clashy-$version-macos-arm64"
           assets=("$archive.zip" "$archive-with-core.zip")
           for arch in x64 arm64; do
-            for suffix in .msi .zip -with-core.zip; do
+            for suffix in .msi -with-core.zip; do
               src="$RUNNER_TEMP/windows/clashy-windows-$arch-unsigned$suffix"
               dst="$RUNNER_TEMP/windows/clashy-$version-windows-$arch$suffix"
               if [[ ! -s "$src" ]]; then
@@ -198,7 +199,8 @@ jobs:
           gh release create "$TAG" "${assets[@]}" \
             --verify-tag --title "$TAG" --notes-file - <<EOF
           Windows packages are unsigned. The **.msi** installer selects the Clash core by default.
-          The **-with-core.zip** downloads include the core. The other ZIPs omit it.
+          The Windows portable ZIP includes the core. On macOS, choose **-with-core.zip**
+          for the bundled core or the smaller ZIP to supply your own.
 
           Clash core $mihomo_tag (GPLv3)
           [Source code]($upstream/tree/$mihomo_tag) · [macOS build script]($source_url/macos/Scripts/prepare-mihomo.sh) · [Windows build script]($source_url/windows/prepare-core.ps1) · [Dependency sources]($upstream/releases/download/$mihomo_tag/vendor.tar.gz)

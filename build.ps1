@@ -8,7 +8,8 @@ param(
     [ValidateSet('ARM64', 'x64')]
     [string] $Arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString(),
     [ValidateSet('both', 'zip', 'msi')]
-    [string] $Format = $(if ($env:MIHOMO_BINARY) { 'both' } else { 'zip' })
+    [string] $Format = $(if ($env:MIHOMO_BINARY) { 'both' } else { 'zip' }),
+    [switch] $WithCoreOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -70,7 +71,7 @@ function Write-AppArchive([string] $AppDir, [string] $Destination, [string[]] $F
 if ($Mode -eq 'help') {
     @'
 Usage: ./build.ps1 [debug|release] [-Arch ARM64|x64]    Build Clashy (default debug)
-       ./build.ps1 unsigned [-Arch ARM64|x64] [-Format both|zip|msi]
+       ./build.ps1 unsigned [-Arch ARM64|x64] [-Format both|zip|msi] [-WithCoreOnly]
                                                        Package Clashy for distribution
        ./build.ps1 mihomo OUTPUT_DIR [-Arch ARM64|x64]  Build the pinned core in a new directory
 
@@ -79,7 +80,8 @@ Building the core also requires ThirdParty/mihomo, Go and Python.
 
 Unsigned builds produce a portable ZIP. Set MIHOMO_BINARY to a matching core
 executable next to LICENSE.txt and Notices.txt to also build a -with-core ZIP
-and a per-user MSI. Local app builds include the core when set.
+and a per-user MSI. Use -WithCoreOnly to skip the ZIP without the core.
+Local app builds include the core when set.
 The MSI requires MIHOMO_BINARY and restores WiX via NuGet. It includes WinUI
 and the C++ runtime. For silent installs, pass INSTALLCORE=0 to skip the Clash
 core or DESKTOPSHORTCUT=1 to add a desktop shortcut.
@@ -87,7 +89,9 @@ core or DESKTOPSHORTCUT=1 to add a desktop shortcut.
     return
 }
 
-if ($Mode -ne 'unsigned' -and $PSBoundParameters.ContainsKey('Format')) { throw 'Only unsigned accepts -Format.' }
+if ($Mode -ne 'unsigned' -and ($PSBoundParameters.ContainsKey('Format') -or $WithCoreOnly)) {
+    throw 'Only unsigned accepts -Format or -WithCoreOnly.'
+}
 if ($Mode -eq 'mihomo') {
     if (!$OutputDirectory) { throw 'Specify a new output directory for mihomo.' }
     Assert-Submodule mihomo
@@ -96,8 +100,8 @@ if ($Mode -eq 'mihomo') {
     return
 }
 if ($OutputDirectory) { throw 'Only mihomo accepts an output directory.' }
-if ($Mode -eq 'unsigned' -and $Format -ne 'zip' -and !$env:MIHOMO_BINARY) {
-    throw 'Set MIHOMO_BINARY to the prepared Clash core to build an MSI, or use -Format zip.'
+if ($Mode -eq 'unsigned' -and ($Format -ne 'zip' -or $WithCoreOnly) -and !$env:MIHOMO_BINARY) {
+    throw 'Set MIHOMO_BINARY to the prepared Clash core, or use -Format zip without -WithCoreOnly.'
 }
 
 Assert-Submodule libyaml
@@ -145,7 +149,7 @@ function Build-App([switch] $Installer) {
     }
 
     $files += 'Microsoft.WindowsAppRuntime.Bootstrap.dll'
-    Write-AppArchive $out "$base.zip" $files
+    if (!$WithCoreOnly) { Write-AppArchive $out "$base.zip" $files }
     if ($env:MIHOMO_BINARY) {
         $files += 'Core/mihomo.exe', 'Core/LICENSE.txt', 'Core/Notices.txt'
         Write-AppArchive $out "$base-with-core.zip" $files
