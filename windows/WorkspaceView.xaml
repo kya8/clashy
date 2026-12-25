@@ -382,7 +382,7 @@
                             <StackPanel Spacing="8">
                                 <TextBlock x:Name="BuildInfo" TextWrapping="Wrap" />
                                 <HyperlinkButton NavigateUri="https://github.com/kya8/clashy" Content="Clashy on GitHub" />
-                                <TextBlock Text="Ctrl+Shift+R starts or stops Clash. Ctrl+, opens Settings. Press F1 for help." TextWrapping="Wrap" />
+                                <TextBlock Text="Press Ctrl+, to open Settings or F1 for help." TextWrapping="Wrap" />
                                 <TextBlock Text="Automation commands" FontWeight="SemiBold" />
                                 <TextBlock FontFamily="Consolas" IsTextSelectionEnabled="True"
                                            Text="Clashy.exe --mode rule|global|direct&#x0a;Clashy.exe --system-proxy on|off" />

@@ -81,9 +81,6 @@ void WorkspaceView::setup_preferences() {
         accelerator.Invoked(listen([action](auto&&, auto&& args) { args.Handled(true); action(); }));
         KeyboardAccelerators().Append(accelerator);
     };
-    shortcut(VirtualKey::R, Mod::Control | Mod::Shift, [this] {
-        if (state.settings.current() && state.binary_available && !owner.pending) owner.submit(Client::toggle_core());
-    });
     shortcut(static_cast<VirtualKey>(VK_OEM_COMMA), Mod::Control, [this] { Nav().SelectedItem(Settings()); });
     shortcut(VirtualKey::F1, Mod::None, [this] {
         if (MessageBoxW(owner.hwnd, L"Open Clashy’s documentation on GitHub?", L"Clashy Help",
