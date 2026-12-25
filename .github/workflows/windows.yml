@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          git submodule update --init --depth 1 -- ThirdParty/libyaml ThirdParty/quickjs
+          git submodule update --init --depth 1 -- third_party/libyaml third_party/quickjs
           $env:MIHOMO_BINARY = $null
           ./build.ps1 unsigned -Arch $env:ARCH -Format zip
 
@@ -48,7 +48,7 @@ jobs:
         if: inputs.tag != ''
         with:
           go-version: '1.27.x'
-          cache-dependency-path: ThirdParty/mihomo/go.sum
+          cache-dependency-path: third_party/mihomo/go.sum
 
       - name: Build the installer and portable ZIP with the Clash core
         if: inputs.tag != ''

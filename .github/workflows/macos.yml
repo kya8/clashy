@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out libyaml
-        run: git submodule update --init --depth 1 -- ThirdParty/libyaml
+        run: git submodule update --init --depth 1 -- third_party/libyaml
 
       - name: Build unsigned app without the privileged helper
         run: |

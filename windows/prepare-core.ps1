@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $out = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
-Set-Location "$PSScriptRoot/../ThirdParty/mihomo"
+Set-Location "$PSScriptRoot/../third_party/mihomo"
 $tag = git describe --tags --exact-match --match 'v[0-9]*'
 
 $env:GOWORK = 'off'
@@ -19,5 +19,5 @@ $flags = '-mod=readonly', '-buildvcs=false', '-trimpath', '-tags', 'with_gvisor'
 $ldflags = "-s -w -X github.com/metacubex/mihomo/constant.Version=$tag"
 go build @flags -ldflags $ldflags -o "$out/mihomo.exe" .
 Copy-Item LICENSE "$out/LICENSE.txt"
-python -X utf8 "$PSScriptRoot/../Scripts/mihomo-notices.py" @flags > "$out/Notices.txt"
+python -X utf8 "$PSScriptRoot/../scripts/mihomo-notices.py" @flags > "$out/Notices.txt"
 Write-Host "Built $out/mihomo.exe"

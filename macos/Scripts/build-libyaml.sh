@@ -3,7 +3,7 @@ set -euo pipefail
 
 prefix=$1
 arch=$2
-src="$PWD/ThirdParty/libyaml"
+src="$PWD/third_party/libyaml"
 
 if command -v cmake >/dev/null; then
   cmake -S "$src" -B "$prefix/obj" -DCMAKE_INSTALL_PREFIX="$prefix" \

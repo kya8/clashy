@@ -10,7 +10,7 @@ Clashy supports and explains when we may remove them.
 Install Xcode 27 or later and run these commands from the project root.
 
 ```sh
-git submodule update --init -- ThirdParty/libyaml
+git submodule update --init -- third_party/libyaml
 ./build.sh
 ```
 
@@ -57,7 +57,7 @@ Leave `MIHOMO_BINARY` unset to omit the core. To bundle it, install Go
 and prepare the executable and its notices in a fresh directory.
 
 ```sh
-git submodule update --init -- ThirdParty/mihomo
+git submodule update --init -- third_party/mihomo
 ./build.sh mihomo local/core-release
 MIHOMO_BINARY=local/core-release/mihomo ./build.sh full "Clashy Release"
 ```

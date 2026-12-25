@@ -132,9 +132,9 @@
           DestinationFiles="$(OutDir)Crest.png" SkipUnchangedFiles="true" />
     <Copy SourceFiles="..\macos\Clashy\Assets.xcassets\Tidepool.imageset\Tidepool@2x.png"
           DestinationFiles="$(OutDir)Tidepool.png" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="..\ThirdParty\libyaml\License" DestinationFiles="$(OutDir)libyaml-LICENSE.txt"
+    <Copy SourceFiles="..\third_party\libyaml\License" DestinationFiles="$(OutDir)libyaml-LICENSE.txt"
           SkipUnchangedFiles="true" />
-    <Copy SourceFiles="..\ThirdParty\quickjs\LICENSE" DestinationFiles="$(OutDir)quickjs-LICENSE.txt"
+    <Copy SourceFiles="..\third_party\quickjs\LICENSE" DestinationFiles="$(OutDir)quickjs-LICENSE.txt"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="..\LICENSE" DestinationFiles="$(OutDir)LICENSE.txt" SkipUnchangedFiles="true" />
   </Target>

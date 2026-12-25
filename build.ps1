@@ -17,7 +17,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $Arch = if ($Arch -eq 'ARM64') { 'ARM64' } else { 'x64' }
 
 function Assert-Submodule([string] $Name) {
-    $path = "ThirdParty/$Name"
+    $path = "third_party/$Name"
     if (Test-Path "$PSScriptRoot/$path/.git") {
         $PSNativeCommandUseErrorActionPreference = $false
         git -C $PSScriptRoot diff --quiet --ignore-submodules=none -- $path
@@ -75,8 +75,8 @@ Usage: ./build.ps1 [debug|release] [-Arch ARM64|x64]    Build Clashy (default de
                                                        Package Clashy for distribution
        ./build.ps1 mihomo OUTPUT_DIR [-Arch ARM64|x64]  Build the pinned core in a new directory
 
-Initialize ThirdParty/libyaml and ThirdParty/quickjs with git submodule update --init.
-Building the core also requires ThirdParty/mihomo, Go and Python.
+Initialize third_party/libyaml and third_party/quickjs with git submodule update --init.
+Building the core also requires third_party/mihomo, Go and Python.
 
 Unsigned builds produce a portable ZIP. Set MIHOMO_BINARY to a matching core
 executable next to LICENSE.txt and Notices.txt to also build a -with-core ZIP

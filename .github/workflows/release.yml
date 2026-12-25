@@ -130,13 +130,13 @@ jobs:
 
       - name: Check out dependencies
         if: steps.check.outputs.tag != ''
-        run: git submodule update --init -- ThirdParty/libyaml ThirdParty/mihomo
+        run: git submodule update --init -- third_party/libyaml third_party/mihomo
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.check.outputs.tag != ''
         with:
           go-version: '1.27.x'
-          cache-dependency-path: ThirdParty/mihomo/go.sum
+          cache-dependency-path: third_party/mihomo/go.sum
 
       - name: Build the Clash core
         if: steps.check.outputs.tag != ''
@@ -193,7 +193,7 @@ jobs:
             echo "::error::The release tag changed during the build."
             exit 1
           fi
-          mihomo_tag=$(git -C ThirdParty/mihomo describe --tags --exact-match --match 'v[0-9]*')
+          mihomo_tag=$(git -C third_party/mihomo describe --tags --exact-match --match 'v[0-9]*')
           upstream=https://github.com/MetaCubeX/mihomo
           source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
           gh release create "$TAG" "${assets[@]}" \

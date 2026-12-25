@@ -24,7 +24,7 @@ project=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 arch=arm64
 
 check_submodule() {
-    local path="ThirdParty/$1"
+    local path="third_party/$1"
     if [[ ! -e "$project/$path/.git" ]] ||
         ! git -C "$project" diff --quiet --ignore-submodules=none -- "$path"; then
         echo "Expected a clean, pinned $path. Check local changes and run git submodule update --init -- $path" >&2
@@ -109,7 +109,7 @@ identifier=io.kya8.clashy.proxy-helper
 helper="$app/Contents/Helpers/$identifier"
 /usr/bin/ditto "$product" "$app"
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/ProxyHelper"
-/usr/bin/install -m 644 ThirdParty/libyaml/License "$app/Contents/Resources/libyaml-LICENSE.txt"
+/usr/bin/install -m 644 third_party/libyaml/License "$app/Contents/Resources/libyaml-LICENSE.txt"
 # Embed the version in the executable so Clashy can inspect an installed
 # helper without launching it, even when its XPC protocol has changed.
 info="$stage/Helper-Info.plist"
