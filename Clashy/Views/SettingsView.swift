@@ -11,7 +11,7 @@ struct SettingsView: View {
                 .tabItem { Label("System Proxy", systemImage: "network") }
         }
         .padding(14)
-        .frame(width: 580, height: 535)
+        .frame(width: 580, height: 625)
     }
 }
 
@@ -64,6 +64,13 @@ private struct GeneralSettings: View {
                     set: { enabled in model.change_preferences { $0.launch_minimized = enabled } }
                 ))
                 Toggle("Enable system proxy when the Clash core starts", isOn: preference(\.enable_proxy_on_start))
+            }
+            Section("Subscriptions") {
+                Toggle("Fetch subscriptions directly without using a proxy", isOn: Binding(
+                    get: { model.settings.fetch_subscriptions_directly == true },
+                    set: { enabled in model.change_preferences { $0.fetch_subscriptions_directly = enabled } }
+                ))
+                .toggleStyle(.checkbox)
             }
         }
         .formStyle(.grouped)

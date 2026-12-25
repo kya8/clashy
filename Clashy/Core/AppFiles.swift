@@ -89,6 +89,7 @@ struct Preferences: Codable, Equatable {
     var hide_dock_when_closed = true
     var launch_minimized: Bool?
     var enable_proxy_on_start = false
+    var fetch_subscriptions_directly: Bool?
     private var restore_proxy_on_quit: Bool?
     var restore_proxy_on_stop: Bool {
         get { restore_proxy_on_quit ?? true }
@@ -266,8 +267,8 @@ enum SubscriptionDownload {
         throw ClashyError("Enter a complete HTTP, HTTPS, or local file URL.")
     }
 
-    @concurrent static func fetch(_ url: URL) async throws -> String {
-        let body = if url.isFileURL { try read_file(url) } else { try await download(url) }
+    @concurrent static func fetch(_ url: URL, directly: Bool) async throws -> String {
+        let body = if url.isFileURL { try read_file(url) } else { try await download(url, directly: directly) }
         guard body.count <= limit else { throw ClashyError("The subscription exceeds 16 MB.") }
         guard let yaml = String(data: body, encoding: .utf8), !yaml.isEmpty else {
             throw ClashyError("The subscription must contain UTF-8 YAML.")
@@ -284,8 +285,9 @@ enum SubscriptionDownload {
         return try Data(contentsOf: file)
     }
 
-    private static func download(_ url: URL) async throws -> Data {
+    private static func download(_ url: URL, directly: Bool) async throws -> Data {
         let client_config = URLSessionConfiguration.ephemeral
+        if directly { client_config.disable_proxies() }
         client_config.timeoutIntervalForRequest = 20
         client_config.timeoutIntervalForResource = 60
         let client = URLSession(configuration: client_config)

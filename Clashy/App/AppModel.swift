@@ -68,6 +68,7 @@ final class AppModel {
     private(set) var active_name: String?
     private(set) var storage_available = false
     private(set) var refresh_failures: [UUID: (time: Date, message: String)] = [:]
+    private(set) var refreshing_all = false
     var selection = WorkspaceSection.overview
     var workspace_visible = false {
         didSet {
@@ -344,7 +345,7 @@ final class AppModel {
                 try await apply_overwrite_changes(candidate)
                 return
             }
-            let yaml = try await SubscriptionDownload.fetch(url)
+            let yaml = try await fetch_subscription(url)
             let updated = Subscription(id: old?.id ?? UUID(), name: name, url: url,
                                        refresh_interval_hours: refresh_interval_hours, overwrites: overwrites,
                                        proxy_selections: old?.proxy_selections ?? [:])
@@ -352,12 +353,97 @@ final class AppModel {
         }
     }
 
+    func duplicate_subscription(_ id: UUID) async {
+        await perform("Couldn’t duplicate the subscription") {
+            guard let original = saved.subscriptions.first(where: { $0.id == id }) else { return }
+            var copy = original
+            copy.id = UUID()
+            copy.revision = UUID()
+            copy.name += " copy"
+            var candidate = saved
+            candidate.subscriptions.append(copy)
+            try FileManager.default.copyItem(at: files.cache(original), to: files.cache(copy))
+            do {
+                try commit(candidate)
+            } catch {
+                files.cleanup(copy)
+                throw error
+            }
+        }
+    }
+
+    func reveal_subscription(_ id: UUID) {
+        guard let subscription = saved.subscriptions.first(where: { $0.id == id }) else { return }
+        let url = files.cache(subscription)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            present("Couldn’t reveal the configuration", ClashyError("Refresh the subscription to download a new copy."))
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func fetch_subscription(_ url: URL) async throws -> String {
+        try await SubscriptionDownload.fetch(url, directly: settings.fetch_subscriptions_directly == true)
+    }
+
     func refresh_subscription(_ subscription: Subscription) async {
+        guard !refreshing_all else { return }
         await perform("Couldn’t refresh the subscription") {
             guard let old = saved.subscriptions.first(where: { $0.id == subscription.id }) else { return }
-            let yaml = try await SubscriptionDownload.fetch(old.url)
+            let yaml = try await fetch_subscription(old.url)
             try await install_refresh(old, yaml: yaml)
         }
+    }
+
+    func refresh_all_subscriptions() async {
+        guard !refreshing_all, !is_busy, !shutting_down, !saved.subscriptions.isEmpty else { return }
+        refreshing_all = true
+        auto_refresh_job?.cancel()
+        defer {
+            refreshing_all = false
+            schedule_auto_refresh()
+        }
+
+        // Bound concurrent downloads and serialize only the configuration changes.
+        var failures: [String] = []
+        await withTaskGroup(of: (UUID, Result<String, Error>).self) { group in
+            var pending = saved.subscriptions.map(\.revision).makeIterator()
+            @MainActor func enqueue() {
+                while let revision = pending.next() {
+                    guard let url = saved.subscriptions.first(where: { $0.revision == revision })?.url else { continue }
+                    group.addTask {
+                        do { return (revision, .success(try await self.fetch_subscription(url))) }
+                        catch { return (revision, .failure(error)) }
+                    }
+                    return
+                }
+            }
+            for _ in 0..<4 { enqueue() }
+            for await (revision, result) in group {
+                guard !shutting_down, !Task.isCancelled else { group.cancelAll(); return }
+                enqueue()
+                do { try await wait_until_idle() } catch { group.cancelAll(); return }
+                // A URL edit or removal invalidates the download. Preserve other edits.
+                guard let current = saved.subscriptions.first(where: { $0.revision == revision }) else { continue }
+                do {
+                    let yaml = try result.get()
+                    try await run_exclusively { try await install_refresh(current, yaml: yaml) }
+                } catch {
+                    failures.append("“\(current.name)” — \(error.localizedDescription)")
+                }
+            }
+        }
+        if !failures.isEmpty, !shutting_down, !Task.isCancelled {
+            present("Subscription refresh failed", ClashyError(failures.joined(separator: "\n")))
+        }
+    }
+
+    private func wait_until_idle() async throws {
+        while is_busy {
+            try Task.checkCancellation()
+            for await busy in Observations({ self.is_busy }) where !busy { break }
+        }
+        try Task.checkCancellation()
     }
 
     private func install_refresh(_ old: Subscription, yaml: String) async throws {
@@ -370,7 +456,7 @@ final class AppModel {
     private func schedule_auto_refresh() {
         auto_refresh_job?.cancel()
         auto_refresh_job = nil
-        guard !shutting_down else { return }
+        guard !shutting_down, !refreshing_all else { return }
 
         let deadlines = saved.subscriptions.compactMap { subscription -> (subscription: Subscription, date: Date)? in
             let failed = refresh_failures[subscription.revision]?.time
@@ -386,13 +472,9 @@ final class AppModel {
                 if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
                 try Task.checkCancellation()
                 // Fetch without blocking user actions. Subscription edits cancel this job.
-                let yaml = try await SubscriptionDownload.fetch(subscription.url)
                 guard let self else { return }
-                while self.is_busy {
-                    try Task.checkCancellation()
-                    for await busy in Observations({ self.is_busy }) where !busy { break }
-                }
-                try Task.checkCancellation()
+                let yaml = try await self.fetch_subscription(subscription.url)
+                try await self.wait_until_idle()
 
                 // Keep the transaction independent of the refresh schedule.
                 self.auto_refresh_job = nil

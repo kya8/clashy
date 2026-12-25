@@ -9,6 +9,11 @@ struct SubscriptionsView: View {
     var body: some View {
         VStack(spacing: 0) {
             PageControls {
+                if model.refreshing_all { ProgressView().controlSize(.small) }
+                Button("Refresh All", systemImage: "arrow.clockwise") {
+                    Task { await model.refresh_all_subscriptions() }
+                }
+                .disabled(model.saved.subscriptions.isEmpty || model.refreshing_all || model.is_busy)
                 Button {
                     editor = .init()
                 } label: {
@@ -89,18 +94,26 @@ struct SubscriptionsView: View {
                 if !is_active {
                     Button("Activate") { Task { await model.activate_subscription(subscription.id) } }
                 }
-                Button {
-                    Task { await model.refresh_subscription(subscription) }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
+                Button("Edit subscription", systemImage: "pencil") {
+                    editor = .init(subscription)
                 }
+                .labelStyle(.iconOnly)
+                .help("Edit subscription")
+                Button("Refresh subscription", systemImage: "arrow.clockwise") {
+                    Task { await model.refresh_subscription(subscription) }
+                }
+                .labelStyle(.iconOnly)
+                .disabled(model.refreshing_all)
                 .help("Refresh subscription")
-                .accessibilityLabel("Refresh subscription")
                 Menu {
                     Button("Edit…") { editor = .init(subscription) }
+                    Button("Duplicate") { Task { await model.duplicate_subscription(subscription.id) } }
                     if is_active {
                         Button("Refresh") { Task { await model.refresh_subscription(subscription) } }
+                            .disabled(model.refreshing_all)
                     }
+                    Button("Reveal Config File") { model.reveal_subscription(subscription.id) }
+                    Divider()
                     Button("Remove…", role: .destructive) { removing = subscription }
                 } label: {
                     Image(systemName: "ellipsis.circle")

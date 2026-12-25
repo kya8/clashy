@@ -193,6 +193,16 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
+extension URLSessionConfiguration {
+    func disable_proxies() {
+        connectionProxyDictionary = [
+            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
+            "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
+            "ExceptionsList": ["127.0.0.1", "localhost"],
+        ]
+    }
+}
+
 struct CoreAPI: Sendable {
     let port: UInt16
     let secret: String
@@ -202,11 +212,7 @@ struct CoreAPI: Sendable {
         self.port = port
         self.secret = secret
         let settings = URLSessionConfiguration.ephemeral
-        settings.connectionProxyDictionary = [
-            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
-            "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
-            "ExceptionsList": ["127.0.0.1", "localhost"],
-        ]
+        settings.disable_proxies()
         settings.timeoutIntervalForRequest = 30
         settings.timeoutIntervalForResource = 36
         session = URLSession(configuration: settings, delegate: NoRedirects(), delegateQueue: nil)
