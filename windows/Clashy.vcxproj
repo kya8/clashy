@@ -104,6 +104,7 @@
     <ClCompile Include="Preferences.cpp" />
     <ClCompile Include="Proxies.cpp" />
     <ClCompile Include="LiveViews.cpp" />
+    <ClCompile Include="Subscriptions.cpp" />
     <ClCompile Include="Overwrites.cpp" />
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
     <ClCompile Include="$(GeneratedFilesDir)XamlTypeInfo.Impl.g.cpp" />

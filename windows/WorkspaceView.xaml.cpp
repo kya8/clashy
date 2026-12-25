@@ -3,7 +3,6 @@
 #include "WorkspaceView.g.cpp"
 #include "WorkspaceView.xaml.g.hpp"
 
-#include <filesystem>
 #include <shobjidl.h>
 #include <clashy/network.hpp>
 #include <ctime>
@@ -19,14 +18,14 @@ static Visibility shown(bool visible) {
     return visible ? Visibility::Visible : Visibility::Collapsed;
 }
 
-static wstring pick_file(HWND window, bool executable) {
+wstring WorkspaceView::pick_file(bool executable) {
     auto dialog = create_instance<IFileOpenDialog>(CLSID_FileOpenDialog);
     COMDLG_FILTERSPEC kinds[]{{L"YAML configuration", L"*.yaml;*.yml"}, {L"All files", L"*.*"}};
     COMDLG_FILTERSPEC apps[]{{L"Clash executable", L"*.exe"}};
     if (executable) check_hresult(dialog->SetFileTypes(1, apps));
     else check_hresult(dialog->SetFileTypes(2, kinds));
     check_hresult(dialog->SetOptions(FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR));
-    if (dialog->Show(window) != S_OK) return {};
+    if (dialog->Show(owner.hwnd) != S_OK) return {};
     com_ptr<IShellItem> item;
     check_hresult(dialog->GetResult(item.put()));
     PWSTR raw{};
@@ -60,7 +59,7 @@ WorkspaceView::WorkspaceView(MainWindow& window)
         highlight_source();
     }));
     SetupBinary().Click(listen([this](auto&&, auto&&) {
-        auto path = pick_file(owner.hwnd, true);
+        auto path = pick_file(true);
         if (path.empty()) return;
         auto options = state.settings.options;
         options.executable = path;
@@ -87,7 +86,7 @@ WorkspaceView::WorkspaceView(MainWindow& window)
     setup_proxies();
     setup_overwrites();
     BrowseCore().Click(listen([this](auto&&, auto&&) {
-        auto path = pick_file(owner.hwnd, true);
+        auto path = pick_file(true);
         if (!path.empty()) Binary().Text(path);
     }));
     UseBundled().Click(listen([this](auto&&, auto&&) { Binary().Text(L""); }));
@@ -124,6 +123,10 @@ WorkspaceView::WorkspaceView(MainWindow& window)
 
 void WorkspaceView::detach() {
     attached = false;
+    if (profile_clock) profile_clock.Stop();
+    if (profile_editor) profile_editor.Hide();
+    if (overwrite_editor) overwrite_editor.Hide();
+    if (removal_dialog) removal_dialog.Hide();
     prefs.filter = Search().Text();
     prefs.pane_open = Nav().IsPaneOpen();
     Sessions().ItemsSource(nullptr);
@@ -144,7 +147,8 @@ void WorkspaceView::navigate() {
     TextPage().Visibility(shown(page == Rules() || page == Logs()));
     if (page == Proxies()) show_groups();
     if (page == Overwrites()) show_overwrites();
-    if (page == Subscriptions()) show_assignments();
+    if (page == Subscriptions()) update_profiles();
+    else if (profile_clock) profile_clock.Stop();
     if (page == Clash()) show_options();
     if (page != Connections()) {
         Sessions().SelectedIndex(-1);
@@ -166,113 +170,86 @@ void WorkspaceView::navigate() {
     owner.observe();
 }
 
-void WorkspaceView::setup_profiles() {
-    ProfilePicker().SelectionChanged(listen([this](auto&&, auto&&) {
-        if (!updating) show_profile(ProfilePicker().SelectedIndex());
-    }));
-    NewProfile().Click(listen([this](auto&&, auto&&) {
-        ProfilePicker().SelectedIndex(-1);
-        show_profile(-1);
-        ProfileName().Focus(FocusState::Programmatic);
-    }));
-    BrowseProfile().Click(listen([this](auto&&, auto&&) {
-        auto path = pick_file(owner.hwnd, false);
-        if (path.empty()) return;
-        Source().Text(path);
-        if (ProfileName().Text().empty()) ProfileName().Text(std::filesystem::path(path).stem().wstring());
-    }));
-    SaveProfile().Click(listen([this](auto&&, auto&&) {
-        auto text = wstring(Interval().Text());
-        if (text.size() > 6 || text.find_first_not_of(L"0123456789") != wstring::npos) {
-            owner.error = L"Enter a refresh interval in whole hours.";
-            update_busy();
-            return;
-        }
-        saving_profile = true;
-        owner.submit(Client::save_subscription(editing < 0 ? L"" : profile_ids.at(editing),
-            wstring(ProfileName().Text()), wstring(Source().Text()),
-            text.empty() ? 0 : std::stoi(text), selected_assignments()));
-    }));
-    ActivateProfile().Click(listen([this](auto&&, auto&&) {
-        if (editing >= 0) owner.submit(Client::activate(profile_ids.at(editing)));
-    }));
-    RefreshProfile().Click(listen([this](auto&&, auto&&) {
-        if (editing < 0) return;
-        owner.submit(Client::refresh(profile_ids.at(editing)));
-    }));
-    RefreshAll().Click(listen([this](auto&&, auto&&) { owner.submit(Client::refresh_all()); }));
-    DuplicateProfile().Click(listen([this](auto&&, auto&&) {
-        if (editing >= 0) owner.submit(Client::duplicate(profile_ids.at(editing)));
-    }));
-    RevealProfile().Click(listen([this](auto&&, auto&&) {
-        if (editing >= 0) owner.submit(Client::reveal(profile_ids.at(editing)));
-    }));
-    ConfirmRemove().Click(listen([this](auto&&, auto&&) {
-        RemoveProfile().Flyout().Hide();
-        if (editing >= 0) owner.submit(Client::remove(profile_ids.at(editing)));
-    }));
+void WorkspaceView::update_cards(ItemsRepeater const& list, size_t count,
+                                 std::function<void(Card const&, int)> const& paint) {
+    if (!count) {
+        list.ItemsSource(nullptr);
+        return;
+    }
+    // Keep the same slots across refreshes so focus and scroll position survive.
+    if (!list.ItemsSource() || list.ItemsSourceView().Count() != static_cast<int>(count)) {
+        std::vector<IInspectable> slots;
+        slots.reserve(count);
+        for (size_t i = 0; i < count; ++i) slots.push_back(box_value(static_cast<int>(i)));
+        list.ItemsSource(single_threaded_vector<IInspectable>(std::move(slots)));
+        return;
+    }
+    auto children = Media::VisualTreeHelper::GetChildrenCount(list);
+    for (int i = 0; i < children; ++i) {
+        auto child = Media::VisualTreeHelper::GetChild(list, i).as<FrameworkElement>();
+        paint(child, list.GetElementIndex(child));
+    }
 }
 
-void WorkspaceView::show_profile(int index) {
-    editing = index;
-    auto const* item = index < 0 ? nullptr : &state.settings.subscriptions.at(index);
-    bool active = item && item->id == state.settings.active;
-    ProfileHeading().Text(!item ? L"New subscription" : active ? L"Active subscription" : L"Subscription");
-    ProfileName().Text(item ? item->name : L"");
-    Source().Text(item ? item->source : L"");
-    Interval().Text(to_hstring(item ? item->hours : 0));
-    SaveProfile().Content(box_value(item ? L"Save" : L"Add"));
-    if (Nav().SelectedItem() == Subscriptions()) show_assignments();
-    ActivateProfile().Visibility(shown(item && !active));
-    RefreshProfile().Visibility(shown(item != nullptr));
-    RemoveProfile().Visibility(shown(item != nullptr));
-    DuplicateProfile().Visibility(shown(item != nullptr));
-    RevealProfile().Visibility(shown(item != nullptr));
-    Updated().Visibility(shown(item != nullptr));
-    update_profile_info();
+MenuFlyoutItem WorkspaceView::menu_action(MenuFlyout const& menu, PCWSTR text, PCWSTR glyph, std::function<void()> command) {
+    MenuFlyoutItem item;
+    item.Text(text);
+    FontIcon icon;
+    icon.Glyph(glyph);
+    item.Icon(icon);
+    item.Click(listen([this, command = std::move(command)](auto&&, auto&&) {
+        if (!owner.pending) command();
+    }));
+    menu.Items().Append(item);
+    return item;
 }
 
-static wstring updated(int64_t value) {
+void WorkspaceView::confirm_removal(hstring const& title, hstring const& message, std::function<void()> remove) {
+    removal_dialog = ContentDialog{};
+    removal_dialog.XamlRoot(XamlRoot());
+    removal_dialog.RequestedTheme(ActualTheme());
+    removal_dialog.Title(box_value(title));
+    removal_dialog.Content(box_value(message));
+    removal_dialog.PrimaryButtonText(L"Remove");
+    removal_dialog.CloseButtonText(L"Cancel");
+    removal_dialog.DefaultButton(ContentDialogButton::Close);
+    removal_dialog.PrimaryButtonClick(listen([remove = std::move(remove)](auto&&, auto&&) {
+        remove();
+    }));
+    removal_dialog.Closed(listen([this](auto&&, auto&&) { removal_dialog = nullptr; }));
+    removal_dialog.ShowAsync();
+}
+
+void WorkspaceView::begin_save(EditorSave editor) {
+    // Only one modal editor can be open. Keep its draft until the worker finishes applying it.
+    saving = std::move(editor);
+    saving->error.IsOpen(false);
+    saving->progress.Visibility(Visibility::Visible);
+    saving->progress.IsIndeterminate(true);
+    saving->dialog.IsEnabled(false);
+}
+
+void WorkspaceView::finish_save(bool failed) {
+    auto editor = std::move(*saving);
+    saving.reset();
+    editor.progress.IsIndeterminate(false);
+    editor.progress.Visibility(Visibility::Collapsed);
+    editor.dialog.IsEnabled(true);
+    if (!failed) editor.dialog.Hide();
+    else {
+        editor.error.Message(owner.error);
+        editor.error.IsOpen(true);
+        owner.error.clear();
+    }
+}
+
+wstring WorkspaceView::updated(int64_t value) {
     std::tm local{};
     auto time = static_cast<time_t>(value);
     if (localtime_s(&local, &time)) return L"";
     wchar_t label[80]{};
     std::wcsftime(label, std::size(label), L"Updated %Y-%m-%d %H:%M", &local);
     return label;
-}
-
-void WorkspaceView::update_profile_info() {
-    RefreshError().Visibility(Visibility::Collapsed);
-    if (editing < 0) return;
-    auto const& sub = state.settings.subscriptions.at(editing);
-    Updated().Text(updated(sub.updated));
-    if (auto failure = state.failures.find(sub.id); failure != state.failures.end()) {
-        RefreshError().Text(L"Refresh failed · " + failure->second.message);
-        RefreshError().Visibility(Visibility::Visible);
-    }
-}
-
-void WorkspaceView::update_profiles() {
-    std::vector<wstring> ids;
-    for (auto const& item : state.settings.subscriptions) ids.push_back(item.id);
-    if (ids != profile_ids || active_id != state.settings.active || ProfileHeading().Text().empty() ||
-        (saving_profile && owner.error.empty() && !owner.pending)) {
-        int selection = -1;
-        ProfilePicker().Items().Clear();
-        for (auto const& sub : state.settings.subscriptions) {
-            bool active = sub.id == state.settings.active;
-            if (active) selection = static_cast<int>(ProfilePicker().Items().Size());
-            ProfilePicker().Items().Append(box_value(hstring(sub.name + (active ? L" (active)" : L""))));
-        }
-        if (active_id == state.settings.active && editing >= 0 && ids.size() == profile_ids.size())
-            selection = editing;
-        if (!profile_ids.empty() && ids.size() > profile_ids.size())
-            selection = static_cast<int>(ids.size()) - 1;
-        profile_ids = std::move(ids);
-        ProfilePicker().SelectedIndex(selection);
-        show_profile(selection);
-        active_id = state.settings.active;
-    }
 }
 
 void WorkspaceView::show_options() {
@@ -338,30 +315,14 @@ void WorkspaceView::update_busy() {
     ProxyButton().IsEnabled(can_proxy);
     Mode().IsEnabled(ready && state.running);
     RefreshAll().IsEnabled(ready && !state.refreshing && !state.settings.subscriptions.empty());
-    RefreshAll().Content(box_value(state.refreshing ? L"Refreshing…" : L"Refresh All"));
-    DuplicateProfile().IsEnabled(ready);
-    RevealProfile().IsEnabled(ready);
-    SaveProfile().IsEnabled(ready);
-    ActivateProfile().IsEnabled(ready);
-    RefreshProfile().IsEnabled(ready);
-    RemoveProfile().IsEnabled(ready);
-    ApplyOptions().IsEnabled(ready);
-    OverwriteList().IsEnabled(ready);
-    NewOverwrite().IsEnabled(ready);
-    EditOverwrite().IsEnabled(ready);
-    DuplicateOverwrite().IsEnabled(ready);
-    RemoveOverwrite().IsEnabled(ready);
-    SaveOverwrite().IsEnabled(ready);
-    CancelOverwrite().IsEnabled(ready);
-    if (editor_loaded) OverwriteSource().IsEnabled(!saving_overwrite);
-    OverwriteName().IsEnabled(!saving_overwrite);
-    Priority().IsEnabled(!saving_overwrite);
-    GlobalOverwrite().IsEnabled(!saving_overwrite);
-    FormatPicker().IsEnabled(!saving_overwrite);
-    InsertExample().IsEnabled(!saving_overwrite);
-    AssignmentPanel().IsEnabled(ready);
-    ProfilePicker().IsEnabled(ready);
+    RefreshingAll().IsActive(state.refreshing);
+    SubscriptionScroll().IsEnabled(ready);
     NewProfile().IsEnabled(ready);
+    if (profile_editor) validate_profile();
+    ApplyOptions().IsEnabled(ready);
+    NewOverwrite().IsEnabled(ready);
+    OverwriteScroll().IsEnabled(ready);
+    if (editing_overwrite) validate_overwrite();
     SaveBypass().IsEnabled(ready);
     Login().IsEnabled(ready);
     if (Nav().SelectedItem() == Proxies()) {
@@ -370,21 +331,13 @@ void WorkspaceView::update_busy() {
     }
 }
 
-void WorkspaceView::update_status(bool completed) {
+void WorkspaceView::update_status(bool completed, bool failed) {
     updating = true;
     auto sub = state.settings.current();
-    update_profiles();
-    update_profile_info();
+    if (Nav().SelectedItem() == Subscriptions()) update_profiles();
     update_preferences();
-    if (completed && !owner.pending) {
-        saving_profile = false;
-        if (saving_overwrite) {
-            if (owner.error.empty()) close_editor();
-            saving_overwrite = false;
-        }
-    }
-    if (Nav().SelectedItem() == Overwrites() && OverwriteEditor().Visibility() == Visibility::Collapsed)
-        show_overwrites();
+    if (completed && !owner.pending && saving) finish_save(failed);
+    if (Nav().SelectedItem() == Overwrites()) show_overwrites();
     auto mode = state.running ? state.mode : state.settings.options.mode;
     Mode().SelectedItem(Mode().Items().GetAt(mode < 0 ? 0 : mode));
     if (completed && Nav().SelectedItem() == Clash() && owner.error.empty()) show_options();

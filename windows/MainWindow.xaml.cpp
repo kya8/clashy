@@ -64,7 +64,7 @@ void MainWindow::receive(clashy::Update update) {
     if (update.state) {
         state = std::move(*update.state);
         tray.update(hwnd, state);
-        if (workspace) workspace->update_status(update.completed);
+        if (workspace) workspace->update_status(update.completed, failed);
         if (!loaded) {
             loaded = true;
             auto const& p = state.settings.preferences;

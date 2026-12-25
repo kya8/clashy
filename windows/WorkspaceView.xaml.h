@@ -1,6 +1,7 @@
 #pragma once
 #include "WorkspaceView.g.h"
 #include <clashy/model.hpp>
+#include <functional>
 
 namespace winrt::Clashy::implementation {
 struct MainWindow;
@@ -18,7 +19,7 @@ struct WorkspacePreferences {
 struct WorkspaceView : WorkspaceViewT<WorkspaceView> {
     explicit WorkspaceView(MainWindow& window);
     void detach();
-    void update_status(bool completed = false);
+    void update_status(bool completed = false, bool failed = false);
     void update_busy();
     void display(clashy::Update update);
 
@@ -27,10 +28,10 @@ private:
     WorkspacePreferences& prefs;
     clashy::State const& state;
     bool updating = false;
-    std::vector<std::wstring> profile_ids, lines;
+    std::vector<std::wstring> lines;
     clashy::RulePage rule_page;
     void load_rules(size_t index, bool reload = false);
-    std::wstring selected_id, active_id;
+    std::wstring selected_id;
     std::vector<std::wstring> target_names;
     double group_width{}, divider_origin{};
     std::map<std::wstring, Microsoft::UI::Xaml::Controls::NavigationViewItem> sections;
@@ -47,11 +48,19 @@ private:
     void paint_group(Microsoft::UI::Xaml::Controls::Primitives::SelectorItem const& item, int index);
     void paint_target(Microsoft::UI::Xaml::Controls::Primitives::SelectorItem const& item, int index);
     void setup_text();
-    void update_profile_info();
-    std::wstring draft_id, highlighted;
-    bool saving_overwrite{}, saving_profile{}, coloring{};
-    bool global_has_assignments{}, editor_loaded{};
+    using Card = Microsoft::UI::Xaml::FrameworkElement;
+    using Dialog = Microsoft::UI::Xaml::Controls::ContentDialog;
+    struct EditorSave {
+        Dialog dialog;
+        Microsoft::UI::Xaml::Controls::InfoBar error;
+        Microsoft::UI::Xaml::Controls::ProgressBar progress;
+    };
+    std::optional<EditorSave> saving;
+    Dialog profile_editor{nullptr}, overwrite_editor{nullptr}, removal_dialog{nullptr};
+    std::wstring draft_id, highlighted, original_source;
+    bool global_has_assignments{}, editing_overwrite{}, coloring{};
     int editing = -1;
+    Microsoft::UI::Dispatching::DispatcherQueueTimer profile_clock{nullptr};
     clashy::Traffic traffic;
     std::vector<uint32_t> visible;
     bool attached = true;
@@ -64,16 +73,34 @@ private:
     }
 
     void navigate();
+    std::wstring pick_file(bool executable);
+    static std::wstring updated(int64_t value);
+    static void update_cards(Microsoft::UI::Xaml::Controls::ItemsRepeater const& list, size_t count,
+                             std::function<void(Card const&, int)> const& paint);
+    Microsoft::UI::Xaml::Controls::MenuFlyoutItem menu_action(Microsoft::UI::Xaml::Controls::MenuFlyout const& menu,
+        PCWSTR text, PCWSTR glyph, std::function<void()> command);
+    void confirm_removal(hstring const& title, hstring const& message, std::function<void()> remove);
+    void begin_save(EditorSave editor);
+    void finish_save(bool failed);
     void setup_profiles();
-    void show_profile(int index);
     void update_profiles();
+    void update_profile_rows(bool time_only);
+    void paint_profile(Card const& row, int index, bool time_only = false);
+    void profile_menu(Microsoft::UI::Xaml::Controls::Button const& button, int index);
+    void edit_profile(int index);
+    void setup_profile_editor();
+    void validate_profile();
     void show_assignments();
     clashy::Assignments selected_assignments();
     void update_assignment_count();
     void setup_overwrites();
     void show_overwrites();
+    void paint_overwrite(Card const& row, int index);
+    void overwrite_menu(Microsoft::UI::Xaml::Controls::Button const& button, int index);
+    void setup_overwrite_editor();
     void edit_overwrite(clashy::Overwrite const& item);
-    void close_editor();
+    void size_overwrite_editor();
+    void validate_overwrite();
     void update_format();
     void highlight_source();
     void show_options();

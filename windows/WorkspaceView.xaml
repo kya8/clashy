@@ -391,64 +391,94 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <ScrollViewer Grid.Row="2" x:Name="SubscriptionPage" Visibility="Collapsed">
-                    <StackPanel Spacing="12">
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-                            <ComboBox x:Name="ProfilePicker" HorizontalAlignment="Stretch"
-                                      AutomationProperties.Name="Subscription" PlaceholderText="No subscriptions" />
-                            <Button Grid.Column="1" x:Name="RefreshAll" Content="Refresh All" />
-                            <Button Grid.Column="2" x:Name="NewProfile" Content="Add Subscription" />
-                        </Grid>
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel Spacing="14">
-                                <TextBlock x:Name="ProfileHeading" Style="{StaticResource Heading}" />
-                                <StackPanel Spacing="6">
-                                    <TextBlock x:Name="Updated" Style="{StaticResource Hint}" />
-                                    <TextBlock x:Name="RefreshError" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="DuplicateProfile" Content="Duplicate" />
-                                        <Button x:Name="RevealProfile" Content="Reveal Config File" />
-                                    </StackPanel>
-                                </StackPanel>
-                                <TextBox x:Name="ProfileName" Header="Name" PlaceholderText="Subscription name" />
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                    <TextBox x:Name="Source" Header="Subscription URL or file"
-                                             PlaceholderText="https:// or a local YAML file" />
-                                    <Button Grid.Column="1" x:Name="BrowseProfile" Content="Choose File…" VerticalAlignment="Bottom" />
-                                </Grid>
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Text="Auto-refresh" />
-                                        <TextBlock Text="Interval in hours. Enter 0 to disable." Style="{StaticResource Hint}" />
-                                    </StackPanel>
-                                    <TextBox Grid.Column="1" x:Name="Interval" Width="105" VerticalAlignment="Center"
-                                             InputScope="Number" AutomationProperties.Name="Refresh interval in hours" />
-                                </Grid>
-                                <Expander x:Name="AssignmentPanel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                                    <StackPanel Spacing="6">
-                                        <TextBlock x:Name="AssignmentHint" TextWrapping="Wrap" Style="{StaticResource Hint}" />
-                                        <StackPanel x:Name="AssignmentsList" />
-                                    </StackPanel>
-                                </Expander>
-                                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
-                                    <Button x:Name="SaveProfile" Style="{StaticResource AccentButtonStyle}" />
-                                    <Button x:Name="ActivateProfile" Grid.Column="1" Content="Activate" />
-                                    <Button x:Name="RefreshProfile" Grid.Column="2" Content="Refresh" />
-                                    <Button x:Name="RemoveProfile" Grid.Column="4" Content="Remove">
-                                        <Button.Flyout>
-                                            <Flyout>
-                                                <StackPanel Spacing="12">
-                                                    <TextBlock Text="Remove this subscription and its cached copy?" />
-                                                    <Button x:Name="ConfirmRemove" Content="Remove subscription" />
-                                                </StackPanel>
-                                            </Flyout>
-                                        </Button.Flyout>
-                                    </Button>
-                                </Grid>
+                <Grid Grid.Row="2" x:Name="SubscriptionPage" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="14">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                        <ProgressRing x:Name="RefreshingAll" Width="18" Height="18" IsActive="False" />
+                        <Button x:Name="RefreshAll" AutomationProperties.Name="Refresh All">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                                <TextBlock Text="Refresh All" />
                             </StackPanel>
-                        </Border>
+                        </Button>
+                        <Button x:Name="NewProfile" AutomationProperties.Name="Add Subscription"
+                                Style="{StaticResource AccentButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE710;" FontSize="14" />
+                                <TextBlock Text="Add Subscription" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
-                </ScrollViewer>
+                    <StackPanel Grid.Row="1" x:Name="NoSubscriptions" HorizontalAlignment="Center"
+                                VerticalAlignment="Center" Spacing="8">
+                        <FontIcon Glyph="&#xE8B7;" FontSize="42" Margin="0,0,0,6"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="No subscriptions" Style="{StaticResource SubtitleTextBlockStyle}"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="Add a subscription URL or choose a local YAML file."
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" x:Name="SubscriptionScroll" VerticalScrollBarVisibility="Auto">
+                        <ItemsRepeater x:Name="SubscriptionList" MaxWidth="1000">
+                            <ItemsRepeater.Layout>
+                                <StackLayout Spacing="10" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}" Padding="15">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                            <Grid Width="42" Height="42" VerticalAlignment="Center">
+                                                <Border Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.12" CornerRadius="10" />
+                                                <FontIcon Glyph="&#xE8A5;" FontSize="20" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                            </Grid>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                                <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
+                                                    <TextBlock x:Name="SubscriptionName" FontWeight="SemiBold" FontSize="15"
+                                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <Grid Grid.Column="1" x:Name="ActiveBadge" Margin="8,0,0,0">
+                                                        <Border CornerRadius="12" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.12" />
+                                                        <StackPanel Orientation="Horizontal" Spacing="6" Padding="9,3">
+                                                            <Ellipse Width="6" Height="6" Fill="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                            <TextBlock Text="Active" FontSize="12" FontWeight="SemiBold"
+                                                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Grid>
+                                                <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left">
+                                                    <TextBlock x:Name="SourceSummary" Style="{StaticResource Hint}" FontSize="13" />
+                                                    <TextBlock x:Name="LastUpdated" Grid.Column="1" Style="{StaticResource Hint}" FontSize="13" />
+                                                    <StackPanel x:Name="Schedule" Grid.Column="2" Orientation="Horizontal" Spacing="4"
+                                                                Margin="10,0,0,0" ToolTipService.ToolTip="Auto-refresh interval in hours">
+                                                        <FontIcon Glyph="&#xE823;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                        <TextBlock x:Name="RefreshInterval" Style="{StaticResource Hint}" FontSize="13" />
+                                                    </StackPanel>
+                                                </Grid>
+                                                <StackPanel x:Name="RefreshError" Orientation="Horizontal" HorizontalAlignment="Left" Spacing="6">
+                                                    <FontIcon Glyph="&#xE7BA;" FontSize="13" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                                    <TextBlock Text="Auto-refresh failed" FontSize="13" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                <Button x:Name="ActivateProfile" Content="Activate" Margin="0,0,6,0" />
+                                                <Button x:Name="EditProfile" Style="{StaticResource SubtleButtonStyle}" Padding="9"
+                                                        ToolTipService.ToolTip="Edit subscription" AutomationProperties.Name="Edit subscription">
+                                                    <FontIcon Glyph="&#xE70F;" FontSize="16" />
+                                                </Button>
+                                                <Button x:Name="RefreshProfile" Style="{StaticResource SubtleButtonStyle}" Padding="9"
+                                                        ToolTipService.ToolTip="Refresh subscription" AutomationProperties.Name="Refresh subscription">
+                                                    <FontIcon Glyph="&#xE72C;" FontSize="16" />
+                                                </Button>
+                                                <Button x:Name="ProfileActions" Style="{StaticResource SubtleButtonStyle}" Padding="9"
+                                                        ToolTipService.ToolTip="Subscription actions" AutomationProperties.Name="Subscription actions">
+                                                    <FontIcon Glyph="&#xE712;" FontSize="16" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                    </ScrollViewer>
+                </Grid>
 
                 <Grid Grid.Row="2" x:Name="ProxyPage" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="12">
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
@@ -518,82 +548,70 @@
                     </Grid>
                 </Grid>
 
-                <Grid Grid.Row="2" x:Name="OverwritePage" Visibility="Collapsed">
-                    <Grid x:Name="OverwriteLibrary" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <TextBlock Text="Lower priorities run first. Ties are sorted by name."
-                                       VerticalAlignment="Center" TextWrapping="Wrap" />
-                            <Button x:Name="NewOverwrite" Content="Add Overwrite" Grid.Column="1"
-                                    Style="{StaticResource AccentButtonStyle}" />
-                        </Grid>
-                        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="6">
-                            <Grid>
-                                <ListView x:Name="OverwriteList" AutomationProperties.Name="Saved overwrites" />
-                                <StackPanel x:Name="NoOverwrites" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
-                                    <FontIcon Glyph="&#xE943;" FontSize="30" />
-                                    <TextBlock Text="No overwrites" Style="{StaticResource Heading}" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Add a YAML overlay or JavaScript to customize your subscriptions."
-                                               TextWrapping="Wrap" Style="{StaticResource Hint}" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                        <Grid Grid.Row="2" x:Name="OverwriteActions" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
-                            <Button x:Name="EditOverwrite" Content="Edit" />
-                            <Button Grid.Column="1" x:Name="DuplicateOverwrite" Content="Duplicate" />
-                            <Button Grid.Column="3" x:Name="RemoveOverwrite" Content="Remove">
-                                <Button.Flyout>
-                                    <Flyout>
-                                        <StackPanel Spacing="12" MaxWidth="320">
-                                            <TextBlock x:Name="RemovalQuestion" TextWrapping="Wrap" />
-                                            <Button x:Name="ConfirmOverwriteRemoval" Content="Remove overwrite" />
-                                        </StackPanel>
-                                    </Flyout>
-                                </Button.Flyout>
-                            </Button>
-                        </Grid>
+                <Grid Grid.Row="2" x:Name="OverwritePage" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="14">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <TextBlock Text="Lower priorities run first. Ties are sorted by name." VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        <Button x:Name="NewOverwrite" Grid.Column="1" AutomationProperties.Name="Add Overwrite"
+                                Style="{StaticResource AccentButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE710;" FontSize="14" />
+                                <TextBlock Text="Add Overwrite" />
+                            </StackPanel>
+                        </Button>
                     </Grid>
-                    <Grid x:Name="OverwriteEditor" Visibility="Collapsed" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
-                        <Grid ColumnDefinitions="*,108,170" ColumnSpacing="12">
-                            <TextBox x:Name="OverwriteName" Header="Name" PlaceholderText="Overwrite name" />
-                            <TextBox x:Name="Priority" Grid.Column="1" Header="Priority" InputScope="Number"
-                                     ToolTipService.ToolTip="Higher priorities run later" />
-                            <ComboBox x:Name="FormatPicker" Grid.Column="2" Header="Format" HorizontalAlignment="Stretch">
-                                <x:String>YAML Overlay</x:String>
-                                <x:String>JavaScript</x:String>
-                            </ComboBox>
-                        </Grid>
-                        <StackPanel Grid.Row="1" Spacing="2">
-                            <CheckBox x:Name="GlobalOverwrite" Content="Apply to all subscriptions" />
-                            <TextBlock x:Name="GlobalWarning" Text="Saving as global removes individual subscription assignments."
-                                       Visibility="Collapsed" Style="{StaticResource Hint}" />
-                        </StackPanel>
-                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <TextBlock x:Name="SourceHint" VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource Hint}" />
-                            <Button x:Name="OverlayHelp" Grid.Column="1" Content="YAML syntax">
-                                <Button.Flyout>
-                                    <Flyout>
-                                        <StackPanel Spacing="10" Width="325">
-                                            <TextBlock Text="YAML overlay syntax" Style="{StaticResource Heading}" />
-                                            <TextBlock TextWrapping="Wrap" Text="Clashy runs these operations in order, then applies your Clash settings." />
-                                            <TextBlock TextWrapping="Wrap" Text="merge updates nested keys. Scalars and lists replace existing values." />
-                                            <TextBlock TextWrapping="Wrap" Text="prepend and append insert items into lists, creating missing lists and parent mappings." />
-                                            <TextBlock TextWrapping="Wrap" Text="remove deletes the listed keys. Clashy ignores missing fields." />
-                                            <TextBlock TextWrapping="Wrap" Text="Paths follow mapping keys, as in /dns/nameserver. Use ~1 for a slash in a key and ~0 for a tilde." />
-                                        </StackPanel>
-                                    </Flyout>
-                                </Button.Flyout>
-                            </Button>
-                        </Grid>
-                        <RichEditBox x:Name="OverwriteSource" x:Load="False" Grid.Row="3" AcceptsReturn="True" FontFamily="Consolas"
-                                     IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" TextWrapping="NoWrap"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                     AutomationProperties.Name="Overwrite source" />
-                        <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-                            <Button x:Name="InsertExample" Content="Insert Example" ToolTipService.ToolTip="Replace the source with an example" />
-                            <Button Grid.Column="2" x:Name="CancelOverwrite" Content="Cancel" />
-                            <Button Grid.Column="3" x:Name="SaveOverwrite" Content="Save" Style="{StaticResource AccentButtonStyle}" />
-                        </Grid>
-                    </Grid>
+                    <StackPanel Grid.Row="1" x:Name="NoOverwrites" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+                        <TextBlock Text="{}{}" FontFamily="Consolas" FontSize="42" Margin="0,0,0,6" HorizontalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="No overwrites" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Add a YAML overlay or JavaScript to customize your subscriptions." TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" x:Name="OverwriteScroll" VerticalScrollBarVisibility="Auto">
+                        <ItemsRepeater x:Name="OverwriteList" MaxWidth="1000">
+                            <ItemsRepeater.Layout>
+                                <StackLayout Spacing="10" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}" Padding="15">
+                                        <Grid ColumnDefinitions="Auto,*,150,Auto,Auto" ColumnSpacing="12">
+                                            <Grid Width="42" Height="42" VerticalAlignment="Center">
+                                                <Border Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.12" CornerRadius="10" />
+                                                <TextBlock x:Name="FormatSymbol" FontFamily="Consolas" FontSize="18" FontWeight="SemiBold"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                            </Grid>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                                <TextBlock x:Name="CardName" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="CardDetails" Style="{StaticResource Hint}" FontSize="13" />
+                                            </StackPanel>
+                                            <Grid Grid.Column="2" x:Name="GlobalBadge" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <Border CornerRadius="12" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.12" />
+                                                <StackPanel Orientation="Horizontal" Padding="9,4" Spacing="5">
+                                                    <FontIcon Glyph="&#xE774;" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="Global" FontWeight="SemiBold" FontSize="12"
+                                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Grid.Column="2" x:Name="Unassigned" VerticalAlignment="Center" Text="Not assigned"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       ToolTipService.ToolTip="Edit a subscription to assign this overwrite." />
+                                            <Grid Grid.Column="2" x:Name="Assigned" ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalAlignment="Center">
+                                                <FontIcon Glyph="&#xE8B7;" FontSize="15" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                <TextBlock Grid.Column="1" x:Name="AssignedNames" TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                            <Button Grid.Column="3" x:Name="EditOverwrite" Content="Edit…" />
+                                            <Button Grid.Column="4" x:Name="OverwriteActions" Style="{StaticResource SubtleButtonStyle}" Padding="9"
+                                                    ToolTipService.ToolTip="Overwrite actions" AutomationProperties.Name="Overwrite actions">
+                                                <FontIcon Glyph="&#xE712;" FontSize="16" />
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                    </ScrollViewer>
                 </Grid>
 
                 <ScrollViewer Grid.Row="2" x:Name="ClashPage" Visibility="Collapsed">
@@ -726,5 +744,111 @@
                 </Grid>
             </Grid>
         </NavigationView>
+        <ContentDialog x:Name="OverwriteEditor" x:Load="False" DefaultButton="Primary" CloseButtonText="Cancel">
+            <ContentDialog.Resources>
+                <x:Double x:Key="ContentDialogMaxWidth">900</x:Double>
+            </ContentDialog.Resources>
+            <Grid x:Name="OverwriteForm" Width="630" Height="440" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="14" RowSpacing="10">
+                        <TextBlock Text="Name" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" x:Name="OverwriteName" AutomationProperties.Name="Name" PlaceholderText="Overwrite name" />
+                        <TextBlock Grid.Row="1" Text="Priority" VerticalAlignment="Center" />
+                        <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <TextBox x:Name="Priority" Width="120" InputScope="Number" AutomationProperties.Name="Priority" />
+                            <TextBlock Grid.Column="1" x:Name="PriorityHint" VerticalAlignment="Center" Style="{StaticResource Hint}"
+                                       Text="Higher priorities run later" />
+                            <TextBlock Grid.Column="1" x:Name="PriorityError" VerticalAlignment="Center" TextWrapping="Wrap"
+                                       Text="Enter a whole number ≥ 0" FontSize="12" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                        </Grid>
+                        <TextBlock Grid.Row="2" Text="Format" VerticalAlignment="Center" />
+                        <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6">
+                            <ComboBox x:Name="FormatPicker" Width="164" AutomationProperties.Name="Format">
+                                <x:String>YAML Overlay</x:String>
+                                <x:String>JavaScript</x:String>
+                            </ComboBox>
+                            <Button x:Name="OverlayHelp" Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Padding="8"
+                                    ToolTipService.ToolTip="YAML overlay syntax" AutomationProperties.Name="YAML overlay syntax help">
+                                <FontIcon Glyph="&#xE897;" FontSize="17" />
+                                <Button.Flyout>
+                                    <Flyout>
+                                        <ScrollViewer MaxHeight="360" Width="390" VerticalScrollBarVisibility="Auto">
+                                            <StackPanel Spacing="10" Padding="0,0,12,0">
+                                                <TextBlock Text="YAML Overlay Syntax" Style="{StaticResource Heading}" />
+                                                <TextBlock TextWrapping="Wrap" Text="Clashy runs overlays in priority order, breaking ties by name. It applies your Clash core settings last. Each overlay runs these operations in order." />
+                                                <TextBlock TextWrapping="Wrap"><Bold>merge</Bold> updates nested mappings. Scalars, lists, and nulls replace existing values.</TextBlock>
+                                                <TextBlock TextWrapping="Wrap"><Bold>prepend</Bold> and <Bold>append</Bold> insert list items in the order given and create lists at missing paths.</TextBlock>
+                                                <TextBlock TextWrapping="Wrap"><Bold>remove</Bold> deletes the listed paths and ignores missing fields.</TextBlock>
+                                                <TextBlock TextWrapping="Wrap" Text="Paths start with / and follow mapping keys, as in /dns/nameserver. Escape a slash in a key with ~1 and a tilde with ~0." />
+                                                <Border Style="{StaticResource Card}" Padding="10">
+                                                    <TextBlock x:Name="OverlayGuide" FontFamily="Consolas" FontSize="13"
+                                                               TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                                </Border>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                            <CheckBox Grid.Column="3" x:Name="GlobalOverwrite" Content="Apply to all subscriptions" />
+                        </Grid>
+                    </Grid>
+                    <TextBlock x:Name="GlobalWarning" Text="Saving as global removes individual subscription assignments."
+                               Style="{StaticResource Hint}" Visibility="Collapsed" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SourceHint" Text="Define overwrite(upstream) to return a new configuration. The input is read-only."
+                               Style="{StaticResource Hint}" Visibility="Collapsed" TextWrapping="Wrap" />
+                </StackPanel>
+                <RichEditBox x:Name="OverwriteSource" Grid.Row="1" AcceptsReturn="True" FontFamily="Consolas"
+                             FontSize="14" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" TextWrapping="NoWrap"
+                             Padding="10" CornerRadius="8" MinHeight="80" VerticalAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                    <DropDownButton x:Name="InsertExample" Content="Insert Example"
+                                    ToolTipService.ToolTip="Replace the editor contents with an example." />
+                    <ScrollViewer Grid.Column="1" MaxHeight="76" VerticalScrollBarVisibility="Auto">
+                        <InfoBar x:Name="OverwriteError" Severity="Error" />
+                    </ScrollViewer>
+                    <ProgressBar Grid.Column="1" x:Name="SavingOverwrite" VerticalAlignment="Center" Visibility="Collapsed" />
+                </Grid>
+            </Grid>
+        </ContentDialog>
+        <ContentDialog x:Name="ProfileEditor" x:Load="False" DefaultButton="Primary" CloseButtonText="Cancel">
+            <StackPanel Width="450" Spacing="14">
+                <InfoBar x:Name="ProfileError" Severity="Error" IsClosable="False" />
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="14" RowSpacing="12">
+                    <TextBlock Text="Name" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="ProfileName" PlaceholderText="My subscription" AutomationProperties.Name="Name" />
+                    <TextBlock Grid.Row="1" Text="URL" VerticalAlignment="Center" />
+                    <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="Source" PlaceholderText="https://… or a local YAML file" AutomationProperties.Name="Subscription URL"
+                                 IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
+                        <Button Grid.Column="1" x:Name="BrowseProfile" Content="Choose File…" />
+                    </Grid>
+                    <TextBlock Grid.Row="2" Text="Auto-refresh" VerticalAlignment="Center" />
+                    <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                        <TextBox x:Name="Interval" Width="78" InputScope="Number" AutomationProperties.Name="Refresh interval in hours" />
+                        <TextBlock Grid.Column="1" x:Name="IntervalUnit" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" x:Name="IntervalHint" Text="0 to disable" Style="{StaticResource Hint}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" x:Name="IntervalError" Text="Enter a whole number ≥ 0" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                    </Grid>
+                </Grid>
+                <Expander x:Name="AssignmentPanel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <TextBlock Text="Overwrites" FontWeight="SemiBold" />
+                            <TextBlock x:Name="AssignmentCount" Grid.Column="1" Style="{StaticResource Hint}" VerticalAlignment="Center" />
+                        </Grid>
+                    </Expander.Header>
+                    <StackPanel Spacing="8">
+                        <ScrollViewer MaxHeight="192" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="AssignmentsList" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="AssignmentHint" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Expander>
+                <ProgressBar x:Name="SavingProfile" Visibility="Collapsed" />
+            </StackPanel>
+        </ContentDialog>
     </Grid>
 </UserControl>
