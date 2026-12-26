@@ -33,7 +33,7 @@ private:
     void load_rules(size_t index, bool reload = false);
     std::wstring selected_id;
     std::vector<std::wstring> target_names;
-    double group_width{}, divider_origin{};
+    double group_width{}, divider_position{};
     std::map<std::wstring, Microsoft::UI::Xaml::Controls::NavigationViewItem> sections;
     std::vector<std::wstring> sidebar;
     std::set<std::wstring> hidden;

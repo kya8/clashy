@@ -13,10 +13,13 @@ static Visibility shown(bool visible) {
 
 void WorkspaceView::setup_proxies() {
     resize_groups(group_width);
-    GroupDivider().DragStarted(listen([this](auto&&, auto&&) { divider_origin = GroupColumn().ActualWidth(); }));
+    GroupDivider().DragStarted(listen([this](auto&&, auto&&) { divider_position = GroupColumn().ActualWidth(); }));
     GroupDivider().DragDelta(listen([this](auto&&, Primitives::DragDeltaEventArgs const& args) {
+        // Keep tracking the pointer even when a column reaches its minimum width.
+        divider_position += args.HorizontalChange();
         double width = ProxyColumns().ActualWidth() - GroupDivider().ActualWidth();
-        if (width > 400) resize_groups(std::clamp(divider_origin + args.HorizontalChange(), 150.0, width - 250) / width);
+        double min_width = GroupColumn().MinWidth(), max_width = width - TargetColumn().MinWidth();
+        if (min_width < max_width) resize_groups(std::clamp(divider_position, min_width, max_width) / width);
     }));
     GroupDivider().DragCompleted(listen([this](auto&&, auto&&) { save_preferences(); }));
     Groups().ContainerContentChanging(listen([this](auto&&, ContainerContentChangingEventArgs const& args) {
