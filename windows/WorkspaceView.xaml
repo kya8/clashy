@@ -547,15 +547,21 @@
                                           ItemTemplate="{StaticResource ProxyRow}" IsItemClickEnabled="True" />
                                 <GridView Grid.Row="2" x:Name="TargetCards" AutomationProperties.Name="Proxy cards"
                                           ItemTemplate="{StaticResource ProxyRow}" IsItemClickEnabled="True">
+                                    <GridView.Resources>
+                                        <CornerRadius x:Key="GridViewItemCornerRadius">7</CornerRadius>
+                                        <SolidColorBrush x:Key="GridViewItemBackgroundSelected"
+                                                         Color="{ThemeResource SystemAccentColor}" Opacity="0.14" />
+                                        <SolidColorBrush x:Key="GridViewItemBackgroundSelectedPointerOver"
+                                                         Color="{ThemeResource SystemAccentColor}" Opacity="0.20" />
+                                        <SolidColorBrush x:Key="GridViewItemBackgroundSelectedPressed"
+                                                         Color="{ThemeResource SystemAccentColor}" Opacity="0.24" />
+                                    </GridView.Resources>
                                     <GridView.ItemContainerStyle>
-                                        <Style TargetType="GridViewItem">
+                                        <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
                                             <Setter Property="Width" Value="208" />
                                             <Setter Property="Margin" Value="4" />
-                                            <Setter Property="Padding" Value="6" />
-                                            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                                            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-                                            <Setter Property="BorderThickness" Value="1" />
-                                            <Setter Property="CornerRadius" Value="7" />
+                                            <Setter Property="Padding" Value="7" />
+                                            <Setter Property="Background" Value="{ThemeResource SystemFillColorNeutralBackgroundBrush}" />
                                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                         </Style>
                                     </GridView.ItemContainerStyle>
