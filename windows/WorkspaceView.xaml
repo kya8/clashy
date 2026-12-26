@@ -434,8 +434,8 @@
                         <TextBlock Text="Add a subscription URL or choose a local YAML file."
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
-                    <ScrollViewer Grid.Row="1" x:Name="SubscriptionScroll" VerticalScrollBarVisibility="Auto">
-                        <ItemsRepeater x:Name="SubscriptionList" MaxWidth="1000">
+                    <ScrollViewer Grid.Row="1" x:Name="SubscriptionScroll" MaxWidth="1000" VerticalScrollBarVisibility="Auto">
+                        <ItemsRepeater x:Name="SubscriptionList">
                             <ItemsRepeater.Layout>
                                 <StackLayout Spacing="10" />
                             </ItemsRepeater.Layout>
@@ -584,8 +584,8 @@
                         <TextBlock Text="Add a YAML overlay or JavaScript to customize your subscriptions." TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
-                    <ScrollViewer Grid.Row="1" x:Name="OverwriteScroll" VerticalScrollBarVisibility="Auto">
-                        <ItemsRepeater x:Name="OverwriteList" MaxWidth="1000">
+                    <ScrollViewer Grid.Row="1" x:Name="OverwriteScroll" MaxWidth="1000" VerticalScrollBarVisibility="Auto">
+                        <ItemsRepeater x:Name="OverwriteList">
                             <ItemsRepeater.Layout>
                                 <StackLayout Spacing="10" />
                             </ItemsRepeater.Layout>
