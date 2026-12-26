@@ -8,7 +8,7 @@ using std::min;
 
 static void draw_badge(Gdiplus::Graphics& g, bool running, bool proxy) {
     using namespace Gdiplus;
-    int diameter = proxy ? 8 : 6;
+    int diameter = proxy ? 9 : 7;
     int offset = 16 - diameter;
     // Let the taskbar show through the gap around the badge in either theme.
     SolidBrush clear(Color(0, 0, 0, 0));
@@ -16,22 +16,19 @@ static void draw_badge(Gdiplus::Graphics& g, bool running, bool proxy) {
     g.FillEllipse(&clear, offset - 1, offset - 1, diameter + 2, diameter + 2);
     g.SetCompositingMode(CompositingModeSourceOver);
 
-    SolidBrush fill(running ? Color(48, 203, 113) : proxy ? Color(215, 48, 48) : Color(132, 143, 161));
+    SolidBrush fill(running ? Color(21, 161, 15) : proxy ? Color(215, 48, 48) : Color(132, 143, 161));
     g.FillEllipse(&fill, offset, offset, diameter, diameter);
     if (!proxy) return;
 
+    SolidBrush white(Color(255, 255, 255));
+    Pen stroke(&white, 1.35f);
     if (running) {
-        Pen check(Color(8, 51, 30), 1.4f);
-        check.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-        check.SetLineJoin(LineJoinRound);
-        PointF const points[]{{9.8f, 12.0f}, {11.3f, 13.5f}, {14.2f, 10.5f}};
-        g.DrawLines(&check, points, 3);
+        PointF const points[]{{9.25f, 11.25f}, {11.0f, 13.0f}, {13.75f, 10.25f}};
+        g.DrawLines(&stroke, points, 3);
     } else {
-        SolidBrush white(Color(255, 255, 255));
-        Pen stroke(&white, 1.5f);
         stroke.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-        g.DrawLine(&stroke, 12.0f, 9.9f, 12.0f, 11.9f);
-        g.FillEllipse(&white, 11.2f, 13.0f, 1.6f, 1.6f);
+        g.DrawLine(&stroke, 11.5f, 9.0f, 11.5f, 11.5f);
+        g.FillEllipse(&white, 10.75f, 12.75f, 1.5f, 1.5f);
     }
 }
 
@@ -57,16 +54,26 @@ void Tray::change_icon(HWND window, IconKey key) {
             app_icon = icon;
         }
     }
-    Bitmap image(key.size, key.size, PixelFormat32bppARGB);
+    // Supersample the cutout and check mark together, even at the smallest tray size.
+    int size = key.size * 2;
+    Bitmap canvas(size, size, PixelFormat32bppARGB);
     {
-        Graphics g(&image);
+        Graphics g(&canvas);
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(PixelOffsetModeHalf);
-        float scale = key.size / 16.0f;
+        float scale = size / 16.0f;
         g.ScaleTransform(scale, scale);
-        g.DrawImage(&source, 0, 0, 15, 15);
+        // Use the artwork's transparent padding to make room for the badge.
+        g.DrawImage(&source, -1, -1, 17, 17);
         draw_badge(g, key.running, key.proxy);
+    }
+    Bitmap image(key.size, key.size, PixelFormat32bppARGB);
+    {
+        Graphics g(&image);
+        g.SetInterpolationMode(InterpolationModeBilinear);
+        g.SetPixelOffsetMode(PixelOffsetModeHalf);
+        g.DrawImage(&canvas, 0, 0, key.size, key.size);
     }
     HICON icon{};
     if (image.GetHICON(&icon) == Ok) {
