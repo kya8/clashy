@@ -1,84 +1,71 @@
-# Clashy development
+# Building Clashy
 
-For initial setup, see [Getting started](../README.md#getting-started).
-For configuration and everyday use, see the [usage guide](usage.md).
-The [migration and compatibility guide](compatibility.md) lists the paths
-Clashy supports and explains when we may remove them.
+Run the commands from the repository root. Both scripts build Debug by
+default. Pass `release` for an optimized build.
 
-## Build and run
+## macOS
 
-Install Xcode 27 or later and run these commands from the project root.
+Use Xcode 27 or later on Apple silicon.
 
 ```sh
 git submodule update --init -- third_party/libyaml
 ./build.sh
 ```
 
-The script builds static libyaml with CMake, falling back to Xcode's C
-compiler. Xcode can then use the library in `build/macos/deps/libyaml`. Set
-`LIBYAML_PREFIX` to use an existing static installation instead.
+Open `build/macos/Build/Products/Debug/clashy.app`. The script builds
+libyaml for you. To use an existing static build, set `LIBYAML_PREFIX`.
 
-Run `./build.sh` for Debug or `./build.sh release` for Release. Both put
-`clashy.app` in `build/macos/Build/Products/<configuration>`, link libyaml
-statically and use a separately supplied core.
-
-Run `./build.sh unsigned` to reproduce the CI archive in `build/macos/ci/`.
-
-## Package the optional privileged proxy helper
-
-A normal Xcode build uses the macOS authentication dialog for system proxy
-changes. To package the optional helper, use a persistent code-signing
-identity. An Apple Developer certificate is optional.
-
-To create a self-signed identity, open Keychain Access and choose
-**Certificate Assistant → Create a Certificate**. Choose **Self Signed Root**
-and **Code Signing**. Keep the private key and use the same
-certificate for future releases. Gatekeeper checks still apply to downloaded
-self-signed builds.
-
-```sh
-./build.sh full "Clashy Release"
-```
-
-Replace `Clashy Release` with the certificate’s name or fingerprint. If the
-identity lives in a separate keychain, pass its path after the identity.
-
-The packaged app is in `build/macos/proxy-helper-release/clashy.app`.
-Follow the
-[helper setup instructions](usage.md#optional-privileged-proxy-helper)
-to install the helper from that app.
-
-The helper accepts requests from the installing user’s Clashy app signed
-with the same certificate. Clashy and the core run as the logged-in user.
-
-### Bundled core
-
-Leave `MIHOMO_BINARY` unset to omit the core. To bundle it, install Go
-and prepare the executable and its notices in a fresh directory.
-
-```sh
-git submodule update --init -- third_party/mihomo
-./build.sh mihomo local/core-release
-MIHOMO_BINARY=local/core-release/mihomo ./build.sh full "Clashy Release"
-```
-
-This produces signed ZIPs with and without Mihomo alongside the bundled app.
-
-To update a pin, check out a release tag in the submodule and stage the
-submodule path in Clashy. Mihomo preparation reads the tag from Git.
-Keep the linked source, dependencies and build script available for as
-long as the binary is offered.
+- `./build.sh unsigned` creates a ZIP in `build/macos/ci/`.
+- `./build.sh full "Clashy Release"` signs the app and its optional proxy
+  helper in `build/macos/proxy-helper-release/`. Replace `Clashy Release`
+  with your signing identity. Keep the same certificate across builds
+  so the installed helper recognizes the app.
 
 ### Helper versions
 
-Packaging embeds the app’s `git describe` version in the helper. Maintain
-two thresholds by hand in `macos/Support/Info.plist` using an annotated release
-tag or the output of `git describe --match 'v[0-9]*.[0-9]*.[0-9]*' <commit>`.
+When the helper changes, update [Info.plist](../macos/Support/Info.plist).
+Set `ClashyMinimumHelperVersion` to the oldest compatible build and
+`ClashyLatestHelperVersion` to the last build with a helper change.
+Use an annotated release tag or its `git describe` version.
 
-- Set `ClashyMinimumHelperVersion` to the earliest compatible helper.
-  Clashy prompts at launch if the installed helper is older.
-- Set `ClashyLatestHelperVersion` to the most recent helper enhancement.
-  Older compatible helpers get an update indicator in System Proxy settings.
+## Windows
 
-Leave both unchanged for app-only releases. For builds between tags,
-Clashy compares the commit distance from the tag and ignores the hash.
+Use PowerShell 7.4 or later, Visual Studio 2026 with the C++ desktop tools
+(v145), Windows SDK 10.0.26100.0 and CMake with the Visual Studio 2026
+generator. MSBuild restores the NuGet packages.
+
+```powershell
+git submodule update --init -- third_party/libyaml third_party/quickjs
+.\build.ps1
+```
+
+Run `Clashy.exe` from `build/windows/<arch>/Debug/`. The default target
+matches the host. Use `-Arch x64` or `-Arch ARM64` to select a target.
+
+`.\build.ps1 unsigned` writes a portable ZIP to `build/windows/ci/`.
+Set `MIHOMO_BINARY` to also build a ZIP with Mihomo and a per-user MSI.
+Use `-Format zip` or `-Format msi` to select one format.
+
+## Bundling Mihomo
+
+Install Go and Python 3, then run
+`git submodule update --init -- third_party/mihomo`. Choose a new output
+directory and keep the license and notices alongside the executable.
+
+On macOS, the full build produces ZIPs with and without the core.
+
+```sh
+mkdir -p local
+./build.sh mihomo local/core
+MIHOMO_BINARY=local/core/mihomo ./build.sh full "Clashy Release"
+```
+
+On Windows, use the same architecture for the core and app.
+
+```powershell
+.\build.ps1 mihomo local\core
+$env:MIHOMO_BINARY = "$PWD\local\core\mihomo.exe"
+.\build.ps1 unsigned -WithCoreOnly
+```
+
+See [compatibility notes](compatibility.md) and [known quirks](quirks.md).
