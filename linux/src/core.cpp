@@ -113,7 +113,7 @@ uint16_t reserve_port() {
 }
 
 string escape(wstring const& text) {
-    return take(g_uri_escape_string(utf8(text).c_str(), nullptr, false));
+    return url_component(utf8(text));
 }
 
 wstring field(Json const& obj, char const* key) {
@@ -344,9 +344,7 @@ void Core::status(State& state, Options const& options) {
 Target read_target(Json const& obj) {
     Target result;
     result.type = field(obj,"type");
-    constexpr std::array builtin{L"Direct"sv,L"Reject"sv,L"RejectDrop"sv,L"Compatible"sv,
-                                 L"Pass"sv,L"PassRule"sv,L"Rematch"sv,L"Dns"sv};
-    result.endpoint = !obj.contains("all") && std::ranges::find(builtin,result.type)==builtin.end();
+    result.endpoint = is_endpoint(result.type, obj.contains("all"));
     auto delay = [](Json const& source) {
         if (!source.contains("history") || source.at("history").empty()) return -1;
         return source.at("history").back().value("delay",0);
@@ -368,7 +366,7 @@ bool Core::groups(State& state) {
         targets[name] = read_target(item);
         if (!item.contains("all")) continue;
         Group group{name,field(item,"type"),field(item,"now"),{},field(item,"testUrl"),field(item,"expectedStatus")};
-        if (group.test_url.empty()) group.test_url = L"https://www.gstatic.com/generate_204";
+        if (group.test_url.empty()) group.test_url = default_test_url;
         for (auto const& item_name : item.at("all")) group.targets.push_back(wide(item_name.get<string>()));
         groups.push_back(std::move(group));
     }
@@ -398,10 +396,8 @@ bool Core::groups(State& state) {
 }
 
 LatencyRequest Core::check(wstring const& name, Target const& target, Group const& group) const {
-    auto path = target.provider.empty() ? "/proxies/" + escape(name) + "/delay" :
-        "/providers/proxies/" + escape(target.provider) + "/" + escape(name) + "/healthcheck";
-    path += "?timeout=5000&url=" + escape(group.test_url);
-    if (!group.expected.empty()) path += "&expected=" + escape(group.expected);
+    LatencyTest test{utf8(name),utf8(target.provider),utf8(group.test_url),utf8(group.expected)};
+    auto path = "/" + test.path();
     return {name,group.test_url,[path=std::move(path),secret=secret,port=port] {
         auto response = http("http://127.0.0.1:" + std::to_string(port) + path,secret);
         return Json::parse(response).at("delay").get<int>();

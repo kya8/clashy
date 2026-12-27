@@ -77,7 +77,7 @@ struct ProxyGroup: Identifiable, Equatable {
     let test_url: String
     let expected_status: String?
 
-    var is_selector: Bool { type == "Selector" }
+    var is_selector: Bool { type.withView { clashy.is_selector($0) } }
     var is_primary: Bool { is_selector && name.caseInsensitiveCompare("Proxies") == .orderedSame }
 }
 
@@ -105,6 +105,7 @@ struct ProxyCatalog {
 }
 
 private struct ProxyRecord: Decodable {
+    private static let default_test_url = String(clashy.default_test_url)
     struct Sample: Decodable { let delay: Int }
     struct Check: Decodable { let history: [Sample]? }
 
@@ -121,15 +122,12 @@ private struct ProxyRecord: Decodable {
         guard let all else { return nil }
         let url = testUrl ?? ""
         return ProxyGroup(name: name, type: type, now: now, all: all,
-                          test_url: url.isEmpty ? "https://www.gstatic.com/generate_204" : url,
+                          test_url: url.isEmpty ? Self.default_test_url : url,
                           expected_status: expectedStatus)
     }
 
     func target(provider: String? = nil) -> ProxyTarget {
-        let is_endpoint = switch type {
-        case "Direct", "Reject", "RejectDrop", "Compatible", "Pass", "PassRule", "Rematch", "Dns": false
-        default: all == nil
-        }
+        let is_endpoint = type.withView { clashy.is_endpoint($0, all != nil) }
         return ProxyTarget(type: type, provider: provider, is_endpoint: is_endpoint,
                            delay: history?.last?.delay,
                            delays_by_url: extra?.compactMapValues { $0.history?.last?.delay } ?? [:])
@@ -274,15 +272,9 @@ struct CoreAPI: Sendable {
 
     func test_latency(_ name: String, provider: String?, in group: ProxyGroup) async throws -> Int {
         struct Result: Decodable { let delay: Int }
-        var query = [URLQueryItem(name: "url", value: group.test_url), URLQueryItem(name: "timeout", value: "5000")]
-        if let expected = group.expected_status {
-            query.append(URLQueryItem(name: "expected", value: expected))
-        }
-        var url = if let provider {
-            request("providers/proxies", provider, name, "healthcheck", query: query)
-        } else {
-            request("proxies", name, "delay", query: query)
-        }
+        let test = clashy.LatencyTest(name: std.string(name), provider: std.string(provider ?? ""),
+                                     url: std.string(group.test_url), expected: std.string(group.expected_status ?? ""))
+        var url = request(String(test.path()))
         url.timeoutInterval = 10
         return try JSONDecoder().decode(Result.self, from: try await send(url)).delay
     }
@@ -321,7 +313,7 @@ struct CoreAPI: Sendable {
     }
 
     func reload(_ yaml: String) async throws {
-        var url = request("configs", query: [URLQueryItem(name: "force", value: "true")])
+        var url = request("configs?force=true")
         url.httpMethod = "PUT"
         try set_body(["payload": yaml], on: &url)
         _ = try await send(url)
@@ -339,22 +331,10 @@ struct CoreAPI: Sendable {
         return try JSONDecoder().decode(T.self, from: try await send(url))
     }
 
-    private func request(_ path: String, _ segments: String..., query: [URLQueryItem] = []) -> URLRequest {
-        var address = URLComponents()
-        address.scheme = "http"
-        address.host = "127.0.0.1"
-        address.port = Int(port)
-        address.percentEncodedPath = "/" + path
-        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~")
-        for segment in segments {
-            address.percentEncodedPath += "/" + (segment.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
-        }
-        if !query.isEmpty {
-            address.queryItems = query
-            // Go decodes a literal + in a query value as a space.
-            address.percentEncodedQuery = address.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        }
-        var url = URLRequest(url: address.url!)
+    private func request(_ path: String, _ name: String? = nil) -> URLRequest {
+        var address = "http://127.0.0.1:\(port)/" + path
+        if let name { address += "/" + name.withView { String(clashy.url_component($0)) } }
+        var url = URLRequest(url: URL(string: address)!)
         url.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         return url
     }

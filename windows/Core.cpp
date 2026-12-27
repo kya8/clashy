@@ -71,12 +71,7 @@ std::string http(wstring const& host, uint16_t port, wstring const& path, bool t
 }
 
 wstring escape(wstring_view value) {
-    wstring result;
-    for (unsigned char c : to_string(value)) {
-        if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') result += c;
-        else result += std::format(L"%{:02X}", c);
-    }
-    return result;
+    return wstring(to_hstring(url_component(to_string(value))));
 }
 
 uint16_t reserve_port() {
@@ -400,9 +395,7 @@ void Core::status(State& state, Options const& options) {
 static Target read_target(JsonObject const& object) {
     Target target;
     target.type = string_field(object, L"type");
-    constexpr std::array internal{L"Direct"sv, L"Reject"sv, L"RejectDrop"sv, L"Compatible"sv,
-                                  L"Pass"sv, L"PassRule"sv, L"Rematch"sv, L"Dns"sv};
-    target.endpoint = !object.HasKey(L"all") && std::ranges::find(internal, target.type) == internal.end();
+    target.endpoint = is_endpoint(target.type, object.HasKey(L"all"));
     auto delay = [](JsonObject const& source) {
         auto value = source.GetNamedValue(L"history", nullptr);
         if (!value || value.ValueType() != JsonValueType::Array || !value.GetArray().Size()) return -1;
@@ -433,7 +426,7 @@ bool Core::groups(State& state) {
         group.type = string_field(object, L"type");
         group.target = string_field(object, L"now");
         group.test_url = string_field(object, L"testUrl");
-        if (group.test_url.empty()) group.test_url = L"https://www.gstatic.com/generate_204";
+        if (group.test_url.empty()) group.test_url = default_test_url;
         group.expected = string_field(object, L"expectedStatus");
         for (auto const& value : all.GetArray()) group.targets.emplace_back(value.GetString());
         groups.push_back(std::move(group));
@@ -471,10 +464,8 @@ bool Core::groups(State& state) {
 }
 
 LatencyRequest Core::check(wstring const& name, Target const& target, Group const& group) const {
-    auto path = target.provider.empty() ? L"/proxies/" + escape(name) + L"/delay" :
-        L"/providers/proxies/" + escape(target.provider) + L"/" + escape(name) + L"/healthcheck";
-    path += L"?timeout=5000&url=" + escape(group.test_url);
-    if (!group.expected.empty()) path += L"&expected=" + escape(group.expected);
+    LatencyTest test{to_string(name), to_string(target.provider), to_string(group.test_url), to_string(group.expected)};
+    auto path = L"/" + wstring(to_hstring(test.path()));
     return {name, group.test_url, [path = std::move(path), secret = secret, port = port] {
         auto response = http(L"127.0.0.1", port, path, false, L"GET", secret, {}, true, 10000);
         return static_cast<int>(JsonObject::Parse(to_hstring(response)).GetNamedNumber(L"delay"));

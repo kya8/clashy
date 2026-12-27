@@ -19,6 +19,33 @@
 #endif
 
 namespace clashy {
+// Encode a single UTF-8 segment or query value. Escape dots so names like
+// ".." stay within their segment, and '+' so Go won't read it as a space.
+std::string url_component(std::string_view value) {
+    constexpr char hex[] = "0123456789ABCDEF";
+    std::string result;
+    result.reserve(value.size());
+    for (unsigned char c : value) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '~') {
+            result += static_cast<char>(c);
+        } else {
+            result += '%';
+            result += hex[c >> 4];
+            result += hex[c & 15];
+        }
+    }
+    return result;
+}
+
+std::string LatencyTest::path() const {
+    auto path = provider.empty() ? "proxies/" + url_component(name) + "/delay" :
+        "providers/proxies/" + url_component(provider) + "/" + url_component(name) + "/healthcheck";
+    path += "?timeout=5000&url=" + url_component(url);
+    if (!expected.empty()) path += "&expected=" + url_component(expected);
+    return path;
+}
+
 std::vector<std::wstring> network_list(std::wstring_view text) {
     std::vector<std::wstring> result;
     while (!text.empty()) {

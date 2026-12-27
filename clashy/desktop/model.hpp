@@ -1,5 +1,6 @@
 #pragma once
 #include <clashy/model.hpp>
+#include <clashy/network.hpp>
 #include <chrono>
 #include <cwctype>
 #include <format>
@@ -93,7 +94,7 @@ struct Group {
     std::vector<wstring> targets;
     wstring test_url, expected;
     bool operator==(Group const&) const = default;
-    bool manual() const { return type == L"Selector"; }
+    bool manual() const { return is_selector(type); }
 };
 
 struct Target {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -7,6 +8,29 @@
 #include <vector>
 
 namespace clashy {
+inline constexpr std::wstring_view default_test_url = L"https://www.gstatic.com/generate_204";
+
+std::string url_component(std::string_view value);
+
+struct LatencyTest {
+    std::string name, provider, url, expected;
+    std::string path() const;
+};
+
+// Compare Mihomo's ASCII type names directly in UTF-8 and wide strings.
+constexpr bool is_selector(auto const& type) {
+    return std::ranges::equal(std::basic_string_view(type), std::string_view("Selector"));
+}
+
+constexpr bool is_endpoint(auto const& type, bool has_members) {
+    using namespace std::literals::string_view_literals;
+    constexpr std::array builtins{"Direct"sv, "Reject"sv, "RejectDrop"sv, "Compatible"sv,
+                                  "Pass"sv, "PassRule"sv, "Rematch"sv, "Dns"sv};
+    return !has_members && std::ranges::none_of(builtins, [&](auto name) {
+        return std::ranges::equal(std::basic_string_view(type), name);
+    });
+}
+
 std::vector<std::wstring> network_list(std::wstring_view text);
 
 // An empty bind address means the default listener. A LAN-only bind has no local endpoint.
