@@ -14,7 +14,9 @@ public:
     enum class Launch { minimized = -1, open, rule, global, direct, proxy_on, proxy_off };
     Client(Publish publish, Launch launch);
     ~Client();
-    void submit(Job action);
+    // Replies run on the worker thread, after the action has committed.
+    using Reply = std::function<void(wstring)>;
+    void submit(Job action, Reply reply = {});
     uint64_t observe(wstring page, RuleQuery query = {}, bool reload = true);
     void shutdown(bool force = false);
     void resume();
@@ -37,6 +39,7 @@ public:
     static Job refresh(wstring id);
     static Job activate(wstring id);
     static Job remove(wstring id);
+    static Job test_overwrite(Overwrite item);
     static Job save_overwrite(Overwrite item);
     static Job remove_overwrite(wstring id);
     static Job configure(Options options);

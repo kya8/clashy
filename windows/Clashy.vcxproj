@@ -54,7 +54,7 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ItemDefinitionGroup>
     <ClCompile>
-      <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard>stdcpp23</LanguageStandard>
       <PreprocessorDefinitions Condition="'$(ClashyRevision)'!=''">CLASHY_REVISION=L"$(ClashyRevision)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <WarningLevel>Level4</WarningLevel>
@@ -82,7 +82,8 @@
     <Midl Include="MainWindow.idl" />
     <Midl Include="WorkspaceView.idl" />
     <ClInclude Include="pch.h" />
-    <ClInclude Include="Client.hpp" />
+    <ClInclude Include="..\clashy\client.hpp" />
+    <ClInclude Include="..\clashy\platform.hpp" />
     <ClInclude Include="Core.hpp" />
     <ClInclude Include="Storage.hpp" />
     <ClInclude Include="Proxy.hpp" />

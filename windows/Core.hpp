@@ -1,44 +1,36 @@
 #pragma once
 #include "Storage.hpp"
+#include <clashy/platform.hpp>
 #include <deque>
 #include <mutex>
 #include <thread>
 
 namespace clashy {
-wstring random_id();
-std::string fetch(wstring const& source, bool directly);
-
-struct LatencyRequest {
-    wstring name, path, secret, url;
-    uint16_t port;
-    int run() const;
-};
-
-class Core {
+class Core final : public CoreBackend {
 public:
     Core() = default;
     Core(Core const&) = delete;
-    ~Core() { stop(); }
+    ~Core() override { stop(); }
     void start(fs::path const& binary, fs::path const& directory, std::string const& source,
-               Settings const& settings, std::stop_token cancellation);
-    void stop() noexcept;
+               Settings const& settings, std::stop_token cancellation) override;
+    void stop() noexcept override;
     HANDLE process() const { return child.get(); }
-    std::string compile(std::string const& source, Settings const& settings) const;
-    void reload(std::string const& yaml);
-    void accept(std::string yaml) { running_config = std::move(yaml); }
-    void restore(int previous_mode);
-    void mode(int index);
-    void select(wstring const& group, wstring const& target);
-    void close(wstring const& id);
-    void status(State& state, Options const& options);
-    LatencyRequest check(wstring const& name, Target const& target, Group const& group) const;
-    bool groups(State& state);
-    bool owns_listener(int number, wstring const& host = L"127.0.0.1") const;
-    Traffic connections(bool details);
-    std::vector<Rule> rules();
-    std::vector<wstring> logs();
-    void clear_logs();
-    void record(wstring line);
+    std::string compile(std::string const& source, Settings const& settings) const override;
+    void reload(std::string const& yaml) override;
+    void accept(std::string yaml) override { running_config = std::move(yaml); }
+    void restore(int previous_mode) override;
+    void mode(int index) override;
+    void select(wstring const& group, wstring const& target) override;
+    void close(wstring const& id) override;
+    void status(State& state, Options const& options) override;
+    LatencyRequest check(wstring const& name, Target const& target, Group const& group) const override;
+    bool groups(State& state) override;
+    bool owns_listener(int number, wstring const& host = L"127.0.0.1") const override;
+    Traffic connections(bool details) override;
+    std::vector<Rule> rules() override;
+    std::vector<wstring> logs() override;
+    void clear_logs() override;
+    void record(wstring line) override;
 
 private:
     uint16_t port{};
