@@ -2,10 +2,12 @@
 #include "network.hpp"
 #include "javascript.hpp"
 
-#include <cmath>
-#include <stdexcept>
-
 #include <charconv>
+#include <cmath>
+#include <format>
+#include <map>
+#include <set>
+#include <stdexcept>
 #include <variant>
 #include <yaml.h>
 
@@ -356,7 +358,7 @@ std::string setting_mode(std::string_view yaml, std::string_view mode) {
 }
 
 namespace {
-string compile(std::string_view yaml, Document kind, Options const& options,
+string compile(std::string_view yaml, Document kind, ConfigOptions const& options,
                std::span<Overwrite const* const> overwrites, uint16_t port, std::string_view secret) {
     auto root = Reader{}.parse(yaml, kind);
     for (auto item : overwrites) {
@@ -439,7 +441,7 @@ string compile(std::string_view yaml, Document kind, Options const& options,
 }
 }
 
-std::string configuration(std::string_view yaml, Options const& options,
+std::string configuration(std::string_view yaml, ConfigOptions const& options,
                           std::span<Overwrite const> overwrites, uint16_t port, std::string_view secret) {
     std::vector<Overwrite const*> active;
     active.reserve(overwrites.size());
@@ -447,8 +449,20 @@ std::string configuration(std::string_view yaml, Options const& options,
     return compile(yaml, Document::mapping, options, active, port, secret);
 }
 
-std::string configuration(std::string_view yaml, Settings const& settings,
-                          uint16_t port, std::string_view secret) {
-    return compile(yaml, Document::subscription, settings.options, settings.active_overwrites(), port, secret);
+std::string subscription_configuration(std::string_view yaml, ConfigOptions const& options,
+                                       std::span<Overwrite const* const> overwrites,
+                                       uint16_t port, std::string_view secret) {
+    return compile(yaml, Document::subscription, options, overwrites, port, secret);
+}
+
+ConfigChange ConfigOptions::change_from(ConfigOptions const& previous) const {
+    if (*this == previous) return ConfigChange::unchanged;
+    // Removing a mode override needs the original profile, not just a PATCH.
+    if (mode >= 0 && mode != previous.mode) {
+        auto patched = previous;
+        patched.mode = mode;
+        if (*this == patched) return ConfigChange::mode;
+    }
+    return ConfigChange::reload;
 }
 }

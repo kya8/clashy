@@ -121,7 +121,8 @@ void WorkspaceView::paint_profile(FrameworkElement const& row, int index, bool t
     if (index < 0 || static_cast<size_t>(index) >= items.size()) return;
     auto const& sub = items[index];
     auto timestamp = row.FindName(L"LastUpdated").as<TextBlock>();
-    timestamp.Text(sub.updated > 0 ? L" · Updated " + relative_time(sub.updated) : L"");
+    auto seconds = sub.updated_seconds();
+    timestamp.Text(seconds > 0 ? L" · Updated " + relative_time(seconds) : L"");
     if (time_only) return;
 
     bool active = sub.id == state.settings.active;
@@ -134,7 +135,7 @@ void WorkspaceView::paint_profile(FrameworkElement const& row, int index, bool t
     auto summary = row.FindName(L"SourceSummary").as<TextBlock>();
     summary.Text(source);
     ToolTipService::SetToolTip(summary, box_value(hstring(source)));
-    if (sub.updated > 0) ToolTipService::SetToolTip(timestamp, box_value(hstring(updated(sub.updated))));
+    if (seconds > 0) ToolTipService::SetToolTip(timestamp, box_value(hstring(updated(seconds))));
     row.FindName(L"Schedule").as<StackPanel>().Visibility(shown(sub.hours > 0));
     row.FindName(L"RefreshInterval").as<TextBlock>().Text(std::format(L"{} h", sub.hours));
     auto warning = row.FindName(L"RefreshError").as<StackPanel>();

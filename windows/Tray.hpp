@@ -3,7 +3,7 @@
 #include <windows.h>
 #include <functional>
 #include <shellapi.h>
-#include <clashy/model.hpp>
+#include <clashy/desktop/model.hpp>
 
 inline constexpr std::array icon_files{L"Scout.png", L"Summit.png", L"Crest.png", L"Tidepool.png"};
 

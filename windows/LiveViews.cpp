@@ -66,7 +66,7 @@ void WorkspaceView::setup_text() {
 }
 
 void WorkspaceView::load_rules(size_t index, bool reload) {
-    owner.generation = owner.client->observe(L"Rules", {wstring(prefs.rule_filter), index}, reload);
+    owner.generation = owner.client->observe(clashy::Monitor::rules, {wstring(prefs.rule_filter), index}, reload);
 }
 
 static wstring log_line(wstring const& line, int filter) {

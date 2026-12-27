@@ -1,5 +1,5 @@
 #pragma once
-#include <clashy/model.hpp>
+#include "model.hpp"
 #include <functional>
 #include <memory>
 
@@ -14,10 +14,10 @@ public:
     enum class Launch { minimized = -1, open, rule, global, direct, proxy_on, proxy_off };
     Client(Publish publish, Launch launch);
     ~Client();
-    // Replies run on the worker thread, after the action has committed.
+    // Accepted jobs reply on the worker. A closed client rejects submissions immediately.
     using Reply = std::function<void(wstring)>;
     void submit(Job action, Reply reply = {});
-    uint64_t observe(wstring page, RuleQuery query = {}, bool reload = true);
+    uint64_t observe(Monitor monitor, RuleQuery query = {}, bool reload = true);
     void shutdown(bool force = false);
     void resume();
     static Job login(bool enabled);
@@ -35,7 +35,7 @@ public:
     static Job select(wstring group, wstring target);
     static Job close_connections(std::vector<wstring> ids);
     static Job close_all();
-    static Job save_subscription(wstring id, wstring name, wstring source, int hours, Assignments assigned);
+    static Job save_subscription(wstring id, wstring name, wstring source, int64_t hours, Assignments assigned);
     static Job refresh(wstring id);
     static Job activate(wstring id);
     static Job remove(wstring id);

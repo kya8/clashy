@@ -200,7 +200,7 @@ void Core::clear_logs() {
     history.clear();
 }
 
-void Core::start(fs::path const& binary, fs::path const& directory, std::string const& source,
+void Core::start(fs::path const& binary, fs::path const& directory, std::string_view source,
                  Settings const& settings, std::stop_token cancellation) {
     if (!binary.is_absolute() || !fs::is_regular_file(binary))
         throw runtime_error("Choose a Clash core executable in Clash settings.");
@@ -293,11 +293,11 @@ std::string Core::request(wstring const& path, PCWSTR verb, std::string_view bod
 }
 JsonObject Core::get(wstring const& path) { return JsonObject::Parse(to_hstring(request(path))); }
 
-std::string Core::compile(std::string const& source, Settings const& settings) const {
+std::string Core::compile(std::string_view source, Settings const& settings) const {
     return configuration(source, settings, port, to_string(secret));
 }
 
-void Core::reload(std::string const& yaml) {
+void Core::reload(std::string_view yaml) {
     JsonObject data;
     put(data, L"payload", to_hstring(yaml));
     request(L"/configs?force=true", L"PUT", json(data));
@@ -475,12 +475,10 @@ LatencyRequest Core::check(wstring const& name, Target const& target, Group cons
         L"/providers/proxies/" + escape(target.provider) + L"/" + escape(name) + L"/healthcheck";
     path += L"?timeout=5000&url=" + escape(group.test_url);
     if (!group.expected.empty()) path += L"&expected=" + escape(group.expected);
-    return {name, std::move(path), secret, group.test_url, port};
-}
-
-int LatencyRequest::run() const {
-    auto response = http(L"127.0.0.1", port, path, false, L"GET", secret, {}, true, 10000);
-    return static_cast<int>(JsonObject::Parse(to_hstring(response)).GetNamedNumber(L"delay"));
+    return {name, group.test_url, [path = std::move(path), secret = secret, port = port] {
+        auto response = http(L"127.0.0.1", port, path, false, L"GET", secret, {}, true, 10000);
+        return static_cast<int>(JsonObject::Parse(to_hstring(response)).GetNamedNumber(L"delay"));
+    }};
 }
 
 std::vector<Rule> Core::rules() {

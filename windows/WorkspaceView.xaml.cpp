@@ -360,7 +360,7 @@ void WorkspaceView::update_status(bool completed, bool failed) {
     Automation::AutomationProperties::SetName(CoreButton(), CoreAction().Text());
     ProxyIcon().Glyph(state.proxy ? L"\uE73E" : L"\uEA3A");
     ActiveProfile().Text(sub ? sub->name : L"No subscription");
-    ProfileInfo().Text(sub ? updated(sub->updated) : L"Choose a file or URL");
+    ProfileInfo().Text(sub ? updated(sub->updated_seconds()) : L"Choose a file or URL");
     CurrentMode().Text(state.running ? clashy::modes.at(state.mode) : L"—");
     RoutingHint().Text(!state.running ? L"Clash is stopped" : state.rule_count ?
                        std::format(L"{} rules", *state.rule_count) : std::format(L"{} proxy groups", state.groups.size()));

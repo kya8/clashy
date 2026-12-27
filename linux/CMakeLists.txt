@@ -19,7 +19,7 @@ add_custom_command(OUTPUT resources.c
 
 add_executable(clashy resources.c src/main.cpp src/window.cpp src/views.cpp src/editors.cpp
     src/live.cpp src/tray.cpp src/storage.cpp src/core.cpp src/proxy.cpp)
-target_link_libraries(clashy PRIVATE clashy_shared Threads::Threads
+target_link_libraries(clashy PRIVATE clashy_desktop Threads::Threads
     PkgConfig::DESKTOP nlohmann_json::nlohmann_json)
 target_compile_options(clashy PRIVATE -Wall -Wextra)
 set(CLASHY_REVISION "Development build" CACHE STRING "Clashy version and commit date")

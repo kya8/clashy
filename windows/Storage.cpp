@@ -156,7 +156,7 @@ Settings read_settings(fs::path const& path) {
         for (auto const& id : item.GetNamedArray(L"overwrites", JsonArray{}))
             sub.overwrites.emplace(id.GetString());
         s.validate_assignments(sub.overwrites);
-        sub.updated = static_cast<int64_t>(item.GetNamedNumber(L"updated", 0));
+        sub.updated = item.GetNamedNumber(L"updated", 0);
         sub.hours = static_cast<int>(item.GetNamedNumber(L"hours", 0));
         for (auto const& entry : item.GetNamedObject(L"selections"))
             sub.selections.emplace(entry.Key(), entry.Value().GetString());
@@ -229,8 +229,8 @@ void write_settings(fs::path const& path, Settings const& s) {
         JsonArray assigned;
         for (auto const& id : sub.overwrites) assigned.Append(JsonValue::CreateStringValue(id));
         item.SetNamedValue(L"overwrites", assigned);
-        item.SetNamedValue(L"updated", JsonValue::CreateNumberValue(static_cast<double>(sub.updated)));
-        item.SetNamedValue(L"hours", JsonValue::CreateNumberValue(sub.hours));
+        item.SetNamedValue(L"updated", JsonValue::CreateNumberValue(static_cast<double>(sub.updated_seconds())));
+        item.SetNamedValue(L"hours", JsonValue::CreateNumberValue(static_cast<double>(sub.hours)));
         for (auto const& [group, target] : sub.selections) put(selections, group, target);
         item.SetNamedValue(L"selections", selections);
         items.Append(item);

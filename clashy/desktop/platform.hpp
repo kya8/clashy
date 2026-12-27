@@ -46,18 +46,17 @@ private:
 
 // Value type. Already submitted checks can outlive the active controller.
 struct LatencyRequest {
-    wstring name, path, secret, url;
-    uint16_t port;
-    int run() const;
+    wstring name, url;
+    std::function<int()> run;
 };
 
 struct CoreBackend {
     virtual ~CoreBackend() = default;
-    virtual void start(fs::path const&, fs::path const&, std::string const&,
+    virtual void start(fs::path const&, fs::path const&, std::string_view,
                        Settings const&, std::stop_token) = 0;
     virtual void stop() noexcept = 0;
-    virtual std::string compile(std::string const&, Settings const&) const = 0;
-    virtual void reload(std::string const&) = 0;
+    virtual std::string compile(std::string_view, Settings const&) const = 0;
+    virtual void reload(std::string_view) = 0;
     virtual void accept(std::string) = 0;
     virtual void restore(int previous_mode) = 0;
     virtual void mode(int index) = 0;
@@ -66,12 +65,13 @@ struct CoreBackend {
     virtual void status(State&, Options const&) = 0;
     virtual LatencyRequest check(wstring const&, Target const&, Group const&) const = 0;
     virtual bool groups(State&) = 0;
+    // Ports published in State must be verified before changing the system proxy.
     virtual bool owns_listener(int, wstring const&) const = 0;
+    virtual void clear_logs() = 0;
+    virtual void record(wstring) = 0;
     virtual Traffic connections(bool details) = 0;
     virtual std::vector<Rule> rules() = 0;
     virtual std::vector<wstring> logs() = 0;
-    virtual void clear_logs() = 0;
-    virtual void record(wstring) = 0;
 };
 
 struct EventLoop {
@@ -79,8 +79,6 @@ struct EventLoop {
     virtual ~EventLoop() = default;
     virtual bool primary(Launch) = 0;
     virtual void notify() = 0;
-    virtual void reset() = 0;
-    virtual void pause() = 0;
     virtual bool exited() = 0;
     // Wake for a job, core exit or platform command. Negative means no timer.
     virtual std::optional<Launch> wait(std::chrono::milliseconds) = 0;
@@ -90,5 +88,6 @@ struct Services {
     std::unique_ptr<CoreBackend> core;
     std::unique_ptr<EventLoop> events;
 };
+
 Services make_services();
 }

@@ -2,7 +2,7 @@
 #include "MainWindow.g.h"
 #include "WorkspaceView.xaml.h"
 #include "Tray.hpp"
-#include <clashy/client.hpp>
+#include <clashy/desktop/client.hpp>
 
 namespace winrt::Clashy::implementation {
 struct MainWindow : MainWindowT<MainWindow> {

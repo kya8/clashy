@@ -1,5 +1,5 @@
 #pragma once
-#include <clashy/model.hpp>
+#include <clashy/desktop/model.hpp>
 #include <filesystem>
 #include <winrt/Windows.Data.Json.h>
 

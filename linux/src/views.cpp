@@ -96,7 +96,7 @@ void App::render_subscriptions() {
         empty(sub_list,"folder-download-symbolic","No subscriptions","Add a URL or YAML file to get started.");
     for (auto const& item : settings.subscriptions) {
         auto id = item.id;
-        auto hint = updated(item.updated);
+        auto hint = updated(item.updated_seconds());
         if (item.hours) hint += std::format(" · Every {} h",item.hours);
         if (auto it = state.failures.find(id); it != state.failures.end()) hint = utf8(it->second.message);
         auto c = card(sub_list,utf8(item.name),hint);

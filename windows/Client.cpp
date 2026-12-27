@@ -1,5 +1,5 @@
 #include "pch.h"
-#include <clashy/client.hpp>
+#include <clashy/desktop/client.hpp>
 #include "Core.hpp"
 #include <shlobj.h>
 
@@ -52,8 +52,6 @@ public:
     }
 
     void notify() override { SetEvent(wake.get()); }
-    void reset() override { ResetEvent(wake.get()); }
-    void pause() override { WaitForSingleObject(wake.get(), INFINITE); }
     bool exited() override { return WaitForSingleObject(core.process(), 0) == WAIT_OBJECT_0; }
 
     std::optional<Launch> wait(std::chrono::milliseconds delay) override {

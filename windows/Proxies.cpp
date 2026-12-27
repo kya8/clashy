@@ -45,7 +45,7 @@ void WorkspaceView::setup_proxies() {
     TestGroup().Click(listen([this](auto&&, auto&&) {
         owner.submit(Client::test(prefs.group, target_names));
     }));
-    RefreshGroups().Click(listen([this](auto&&, auto&&) { owner.generation = owner.client->observe(prefs.page); }));
+    RefreshGroups().Click(listen([this](auto&&, auto&&) { owner.generation = owner.client->observe(clashy::monitor_for(prefs.page)); }));
     for (auto const& list : {Targets().as<ListViewBase>(), TargetCards().as<ListViewBase>()}) {
         list.ContainerContentChanging(listen([this](auto&&, ContainerContentChangingEventArgs const& args) {
             if (!args.InRecycleQueue()) paint_target(args.ItemContainer(), args.ItemIndex());

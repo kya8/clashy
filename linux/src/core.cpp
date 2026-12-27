@@ -180,13 +180,13 @@ public:
         return child && waitid(P_PID, child, &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == child;
     }
 
-    void start(fs::path const&, fs::path const&, string const&, Settings const&, std::stop_token) override;
+    void start(fs::path const&, fs::path const&, string_view, Settings const&, std::stop_token) override;
     void stop() noexcept override;
     bool owns_listener(int number, wstring const& host) const override;
-    string compile(string const& source, Settings const& settings) const override {
+    string compile(string_view source, Settings const& settings) const override {
         return configuration(source, settings, port, secret);
     }
-    void reload(string const& yaml) override {
+    void reload(string_view yaml) override {
         // mihomo binds HTTP, then SOCKS, then mixed. Release any later
         // listener whose port is about to be reused by an earlier one.
         auto current = get("/configs");
@@ -252,7 +252,7 @@ bool Core::owns_listener(int number, wstring const& host) const {
     return false;
 }
 
-void Core::start(fs::path const& binary, fs::path const& dir, string const& source,
+void Core::start(fs::path const& binary, fs::path const& dir, string_view source,
                  Settings const& settings, std::stop_token cancel) {
     if (!binary.is_absolute() || !is_executable(binary))
         throw runtime_error("Select an executable in Clash or choose Use Bundled.");
@@ -402,7 +402,10 @@ LatencyRequest Core::check(wstring const& name, Target const& target, Group cons
         "/providers/proxies/" + escape(target.provider) + "/" + escape(name) + "/healthcheck";
     path += "?timeout=5000&url=" + escape(group.test_url);
     if (!group.expected.empty()) path += "&expected=" + escape(group.expected);
-    return {name,wide(path),wide(secret),group.test_url,port};
+    return {name,group.test_url,[path=std::move(path),secret=secret,port=port] {
+        auto response = http("http://127.0.0.1:" + std::to_string(port) + path,secret);
+        return Json::parse(response).at("delay").get<int>();
+    }};
 }
 
 Traffic Core::connections(bool details) {
@@ -458,20 +461,14 @@ public:
     void notify() override {
         while (eventfd_write(wake.value,1) < 0 && errno == EINTR) {}
     }
-    void reset() override {
-        eventfd_t value{};
-        while (eventfd_read(wake.value,&value) < 0 && errno == EINTR) {}
-    }
-    void pause() override {
-        pollfd fd{wake.value,POLLIN,0};
-        while (poll(&fd,1,-1) < 0 && errno == EINTR) {}
-        reset();
-    }
     bool exited() override { return core.exited(); }
     std::optional<Launch> wait(std::chrono::milliseconds delay) override {
         pollfd fds[]{{wake.value,POLLIN,0},{core.pid_fd.value,POLLIN,0}};
         if (poll(fds,2,static_cast<int>(delay.count())) < 0 && errno!=EINTR) checked(-1);
-        if (fds[0].revents) reset();
+        if (fds[0].revents) {
+            eventfd_t value{};
+            while (eventfd_read(wake.value,&value) < 0 && errno == EINTR) {}
+        }
         return {};
     }
 };
@@ -490,8 +487,4 @@ string fetch(wstring const& source, bool directly) {
     return read_file(native_path(source));
 }
 
-int LatencyRequest::run() const {
-    auto response = http("http://127.0.0.1:" + std::to_string(port) + utf8(path),utf8(secret));
-    return Json::parse(response).at("delay").get<int>();
-}
 }

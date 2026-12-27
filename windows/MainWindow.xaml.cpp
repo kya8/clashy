@@ -89,7 +89,7 @@ void MainWindow::observe() {
     std::wstring page = live ? preferences.page : L"";
     if (page == preferences.observed) return;
     preferences.observed = page;
-    generation = client->observe(page, {std::wstring(preferences.rule_filter)});
+    generation = client->observe(clashy::monitor_for(page), {std::wstring(preferences.rule_filter)});
 }
 
 void MainWindow::show_window() {

@@ -70,7 +70,7 @@
       <OptimizeReferences Condition="'$(Configuration)'=='Release'">true</OptimizeReferences>
       <StackReserveSize>8388608</StackReserveSize>
       <AdditionalLibraryDirectories>$(SharedBuild)\lib\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>clashy_shared.lib;yaml.lib;qjs.lib;comctl32.lib;shell32.lib;winhttp.lib;wininet.lib;ws2_32.lib;iphlpapi.lib;bcrypt.lib;ole32.lib;advapi32.lib;gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>clashy_desktop.lib;clashy_shared.lib;yaml.lib;qjs.lib;comctl32.lib;shell32.lib;winhttp.lib;wininet.lib;ws2_32.lib;iphlpapi.lib;bcrypt.lib;ole32.lib;advapi32.lib;gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -82,8 +82,9 @@
     <Midl Include="MainWindow.idl" />
     <Midl Include="WorkspaceView.idl" />
     <ClInclude Include="pch.h" />
-    <ClInclude Include="..\clashy\client.hpp" />
-    <ClInclude Include="..\clashy\platform.hpp" />
+    <ClInclude Include="..\clashy\desktop\client.hpp" />
+    <ClInclude Include="..\clashy\desktop\model.hpp" />
+    <ClInclude Include="..\clashy\desktop\platform.hpp" />
     <ClInclude Include="Core.hpp" />
     <ClInclude Include="Storage.hpp" />
     <ClInclude Include="Proxy.hpp" />
@@ -122,7 +123,7 @@
   </Target>
   <Target Name="BuildSharedLibrary" BeforeTargets="Link">
     <Exec Command="cmake -S &quot;$(MSBuildThisFileDirectory)..\clashy&quot; -B &quot;$(SharedBuild)&quot; -G &quot;Visual Studio 18 2026&quot; -A $(Platform) --log-level=WARNING" />
-    <Exec Command="cmake --build &quot;$(SharedBuild)&quot; --config $(Configuration) --target clashy_shared --parallel" />
+    <Exec Command="cmake --build &quot;$(SharedBuild)&quot; --config $(Configuration) --target clashy_desktop --parallel" />
   </Target>
   <Target Name="CopyDesktopXaml" AfterTargets="Build">
     <Copy SourceFiles="@(_GeneratedXbfFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />

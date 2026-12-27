@@ -85,10 +85,26 @@ void App::quit() {
 
 void App::observe(bool reload) {
     bool paused = shown && page == L"Logs" && !gtk_check_button_get_active(GTK_CHECK_BUTTON(follow));
-    generation = client->observe(shown && !paused ? page : L"",query,reload);
+    generation = client->observe(shown && !paused ? monitor_for(page) : Monitor::none, query, reload);
     if (!shown || (page != L"Home" && page != L"Connections")) {
         std::lock_guard lock(filter_mutex);
         last_traffic.reset();
+    }
+}
+
+static void update_proxy_controls(App const& app) {
+    if (!app.shown) return;
+    auto const& state = app.state;
+    string reason;
+    if (!state.proxy) {
+        if (!desktop_supported()) reason = "System proxy control requires GNOME or KDE Plasma.";
+        else if (!state.running) reason = "Start Clash to enable the system proxy.";
+        else reason = utf8(state.proxy_error);
+    }
+    bool enabled = app.loaded && state.transition.empty() && !app.proxy_pending && reason.empty();
+    for (auto id : {"proxy","proxy_switch"}) {
+        gtk_widget_set_sensitive(app.widget(id),enabled);
+        gtk_widget_set_tooltip_text(app.widget(id),reason.empty() ? nullptr : reason.c_str());
     }
 }
 
@@ -99,6 +115,7 @@ void App::toggle_proxy() {
     client->submit(Client::toggle_proxy(),[this](wstring error) {
         post([this,error=std::move(error)] {
             proxy_pending = false;
+            update_proxy_controls(*this);
             if (!error.empty()) warn(utf8(error));
         });
     });
@@ -240,19 +257,10 @@ void App::refresh(bool navigation) {
     toggle_style(proxy,"active",state.proxy);
     gtk_switch_set_active(GTK_SWITCH(widget("proxy_switch")),state.proxy);
     gtk_switch_set_state(GTK_SWITCH(widget("proxy_switch")),state.proxy);
-    string reason;
-    if (!state.proxy) {
-        if (!desktop_supported()) reason = "System proxy control requires GNOME or KDE Plasma.";
-        else if (!state.running) reason = "Start Clash to enable the system proxy.";
-        else reason = utf8(state.proxy_error);
-    }
-    for (auto id : {"proxy","proxy_switch"}) {
-        gtk_widget_set_sensitive(widget(id),!busy && !proxy_pending && reason.empty());
-        gtk_widget_set_tooltip_text(widget(id),reason.empty() ? nullptr : reason.c_str());
-    }
+    update_proxy_controls(*this);
     auto sub = settings.current();
     set_label(widget("detail0"),sub ? utf8(sub->name) : "No subscription");
-    set_label(widget("hint0"),sub ? updated(sub->updated) : "Add a URL or file");
+    set_label(widget("hint0"),sub ? updated(sub->updated_seconds()) : "Add a URL or file");
     set_label(widget("detail1"),mode >= 0 ? utf8(wstring(modes.at(mode))) : "Automatic");
     set_label(widget("hint1"),!state.running ? "Clash is stopped" : state.rule_count ?
         std::format("{} rules",*state.rule_count) : std::format("{} proxy groups",state.groups.size()));

@@ -1,6 +1,6 @@
 #pragma once
 #include "Storage.hpp"
-#include <clashy/platform.hpp>
+#include <clashy/desktop/platform.hpp>
 #include <deque>
 #include <mutex>
 #include <thread>
@@ -11,12 +11,12 @@ public:
     Core() = default;
     Core(Core const&) = delete;
     ~Core() override { stop(); }
-    void start(fs::path const& binary, fs::path const& directory, std::string const& source,
+    void start(fs::path const& binary, fs::path const& directory, std::string_view source,
                Settings const& settings, std::stop_token cancellation) override;
     void stop() noexcept override;
     HANDLE process() const { return child.get(); }
-    std::string compile(std::string const& source, Settings const& settings) const override;
-    void reload(std::string const& yaml) override;
+    std::string compile(std::string_view source, Settings const& settings) const override;
+    void reload(std::string_view yaml) override;
     void accept(std::string yaml) override { running_config = std::move(yaml); }
     void restore(int previous_mode) override;
     void mode(int index) override;

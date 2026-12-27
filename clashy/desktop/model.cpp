@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include <clashy/configuration.hpp>
 #include <charconv>
 #include <stdexcept>
 #include <tuple>
@@ -12,6 +13,34 @@ uint64_t parse_priority(std::string_view text) {
     if (result.ec != std::errc{} || result.ptr != end)
         throw std::runtime_error("Enter a whole number greater than or equal to zero.");
     return number;
+}
+
+SubscriptionChange Settings::install(Subscription item, wstring const& previous_id) {
+    bool selected = active == previous_id;
+    if (previous_id.empty()) {
+        subscriptions.push_back(std::move(item));
+        if (selected) active = subscriptions.back().id;
+    } else {
+        auto old = std::ranges::find(subscriptions, previous_id, &Subscription::id);
+        if (old == subscriptions.end()) throw std::runtime_error("Select a subscription first.");
+        if (selected) active = item.id;
+        *old = std::move(item);
+    }
+    return selected ? SubscriptionChange::reload : SubscriptionChange::store;
+}
+
+SubscriptionChange Settings::remove_subscription(wstring const& id) {
+    auto it = std::ranges::find(subscriptions, id, &Subscription::id);
+    if (it == subscriptions.end()) return SubscriptionChange::missing;
+    subscriptions.erase(it);
+    if (active != id) return SubscriptionChange::store;
+    if (!subscriptions.empty()) {
+        active = subscriptions.front().id;
+        return SubscriptionChange::reload;
+    }
+    active.clear();
+    resume = false;
+    return SubscriptionChange::stop;
 }
 
 void Settings::save_overwrite(Overwrite item) {
@@ -60,6 +89,10 @@ std::vector<Overwrite const*> Settings::active_overwrites() const {
 bool Settings::same_overwrites(Settings const& other) const {
     return std::ranges::equal(active_overwrites(), other.active_overwrites(),
                               [](auto a, auto b) { return *a == *b; });
+}
+
+std::string configuration(std::string_view yaml, Settings const& settings, uint16_t port, std::string_view secret) {
+    return subscription_configuration(yaml, settings.options, settings.active_overwrites(), port, secret);
 }
 
 RulePage RuleBrowser::page(RuleQuery const& query) {

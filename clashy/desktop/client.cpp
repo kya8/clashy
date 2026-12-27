@@ -1,9 +1,11 @@
 #include "platform.hpp"
+#include <clashy/configuration.hpp>
+#include <condition_variable>
 #include <deque>
+#include <future>
+#include <limits>
 #include <mutex>
 #include <thread>
-#include "configuration.hpp"
-#include <future>
 #include <utility>
 
 namespace clashy {
@@ -30,7 +32,9 @@ auto background(F work) {
     });
 }
 
-int64_t now() { return std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()); }
+double now() {
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
 }
 
 struct Client::Worker {
@@ -55,17 +59,19 @@ struct Client::Worker {
     std::deque<wstring> refreshes;
     std::vector<Refresh> downloads;
     wstring refresh_errors;
-    bool force_quit{};
-
     std::mutex mutex;
+    std::condition_variable quit_decision;
     struct Work {
         Job action;
         Reply reply;
     };
     std::deque<Work> jobs;
-    bool quitting{};
+    // Keep the current reply until its state update has been published.
+    Reply active_reply;
+    bool quitting{}, force_quit{};
+    wstring closed_reason;
     std::stop_source cancellation;
-    wstring requested_page;
+    Monitor requested = Monitor::none;
     RuleQuery requested_rules;
     bool reload_rules{};
     std::optional<RuleBrowser> rules;
@@ -79,10 +85,27 @@ struct Client::Worker {
             catch (...) {
                 Update failure;
                 failure.error = L"Clashy could not continue. " + error_text();
-                failure.shutdown = true;
-                publish(std::move(failure));
+                if (state.running) {
+                    try { proxy.restore(); } catch (...) { failure.error += L" " + error_text(); }
+                    stopped();
+                }
+                finish(std::move(failure));
             }
         });
+    }
+
+    void finish(Update update) {
+        std::deque<Work> pending;
+        {
+            std::scoped_lock lock(mutex);
+            closed_reason = update.error.empty() ? L"Clashy is shutting down." : update.error;
+            pending.swap(jobs);
+        }
+        if (active_reply) std::exchange(active_reply, {})(closed_reason);
+        for (auto& work : pending)
+            if (work.reply) work.reply(closed_reason);
+        update.shutdown = true;
+        publish(std::move(update));
     }
 
     fs::path cache(wstring const& id) const { return subscriptions / native_path(id + L".yaml"); }
@@ -98,8 +121,11 @@ struct Client::Worker {
     void connect(Settings const& settings) {
         core.status(state, settings.options);
         core.groups(state);
+        auto const* sub = settings.current();
+        if (!sub) return;
+        auto const& selections = sub->selections;
         for (auto& group : state.groups) {
-            auto const& selections = settings.current()->selections;
+            if (cancellation.stop_requested()) break;
             auto it = selections.find(group.name);
             if (group.manual() && it != selections.end() && it->second != group.target &&
                 std::ranges::find(group.targets, it->second) != group.targets.end()) {
@@ -180,12 +206,12 @@ struct Client::Worker {
         }
     }
 
-    void apply(Settings next, bool reload) {
+    void apply(Settings next, bool reload, std::optional<std::string_view> upstream = {}) {
         std::string yaml;
         if (reload) {
-            auto sub = next.current();
-            auto source = sub ? read_file(cache(sub->id)) : "rules: ['MATCH,DIRECT']";
-            yaml = core.compile(source, next);
+            if (upstream) yaml = core.compile(*upstream, next);
+            else if (auto sub = next.current()) yaml = core.compile(read_file(cache(sub->id)), next);
+            else yaml = core.compile("rules: ['MATCH,DIRECT']", next);
         }
         auto previous_mode = state.mode;
         bool changed_proxy = false;
@@ -197,12 +223,9 @@ struct Client::Worker {
                 state.rule_count.reset();
                 core.reload(yaml);
                 connect(next);
-                if (proxy.active()) {
-                    enable_proxy(next.preferences.bypass);
-                    changed_proxy = true;
-                }
             }
-            if (!live && proxy.active() && next.preferences.bypass != state.settings.preferences.bypass) {
+            // A retained desktop proxy must accept new bypasses before we save them.
+            if ((live || next.preferences.bypass != state.settings.preferences.bypass) && proxy.active()) {
                 enable_proxy(next.preferences.bypass);
                 changed_proxy = true;
             }
@@ -230,21 +253,18 @@ struct Client::Worker {
         apply(std::move(next), changed);
     }
 
-    void install(Subscription sub, std::string text) {
+    void install(Subscription sub, std::string_view text) {
         auto id = sub.id;
         Settings next = state.settings;
-        bool active = next.active == id;
-        if (!active) validate_yaml(text);
         sub.updated = now();
         sub.id = random_id();
-        if (active) next.active = sub.id;
         auto file = cache(sub.id);
         auto name = sub.name;
-        if (id.empty()) next.subscriptions.push_back(std::move(sub));
-        else find(next, id) = std::move(sub);
+        auto change = next.install(std::move(sub), id);
+        if (change == SubscriptionChange::store) validate_yaml(text);
         // Publish the new cache revision only after a successful apply.
         write_file(file, text);
-        try { apply(std::move(next), active); }
+        try { apply(std::move(next), change == SubscriptionChange::reload, text); }
         catch (...) { discard(file); throw; }
         state.failures.erase(id);
         if (!id.empty()) discard(cache(id));
@@ -274,6 +294,13 @@ struct Client::Worker {
         if (changed) announce(update);
     }
 
+    double refresh_deadline(Subscription const& sub) const {
+        auto last = sub.updated;
+        if (auto it = state.failures.find(sub.id); it != state.failures.end())
+            last = std::max(last, it->second.time);
+        return last + 3600.0 * static_cast<double>(sub.hours);
+    }
+
     void process_downloads(Update& update) {
         bool changed = false;
         std::erase_if(downloads, [&](Refresh& download) {
@@ -299,14 +326,14 @@ struct Client::Worker {
             auto& items = state.settings.subscriptions;
             auto it = std::ranges::find(items, id, &Subscription::id);
             if (it == items.end()) continue;
-            downloads.push_back({id, background([source = it->source, direct = state.settings.preferences.direct_fetch] {
+            auto direct = state.settings.preferences.direct_fetch;
+            downloads.push_back({std::move(id), background([source = it->source, direct] {
                 return fetch(source, direct);
             })});
         }
         if (downloads.empty() && refreshes.empty()) {
             if (!refresh_errors.empty()) {
-                update.error = L"Subscription refresh failed\n" + refresh_errors;
-                refresh_errors.clear();
+                update.error = L"Subscription refresh failed\n" + std::exchange(refresh_errors, {});
                 update.notice = Update::Notice::refresh;
             }
             changed |= state.refreshing;
@@ -315,11 +342,12 @@ struct Client::Worker {
         if (changed) announce(update);
     }
 
-    void view(Update& update, wstring const& page, RuleQuery const& query) {
-        if (page == L"Logs") update.log = core.logs();
+    void view(Update& update, Monitor monitor, RuleQuery const& query) {
+        if (monitor == Monitor::logs) update.log = core.logs();
         if (!state.running) return;
-        if (page == L"Home" || page == L"Connections") update.traffic = core.connections(page == L"Connections");
-        if (page == L"Rules") {
+        if (monitor == Monitor::groups && core.groups(state)) announce(update);
+        if (monitor == Monitor::totals || monitor == Monitor::connections) update.traffic = core.connections(monitor == Monitor::connections);
+        if (monitor == Monitor::rules) {
             if (!rules) rules.emplace(core.rules());
             update.rules = rules->page(query);
             if (state.rule_count != update.rules->total) {
@@ -327,14 +355,12 @@ struct Client::Worker {
                 announce(update);
             }
         }
-        if (page == L"Proxies" && core.groups(state)) announce(update);
     }
 
     void run(Launch launch) {
         Update initial;
         if (!events.primary(launch)) {
-            initial.shutdown = true;
-            publish(std::move(initial));
+            finish(std::move(initial));
             return;
         }
 
@@ -361,23 +387,19 @@ struct Client::Worker {
         for (;;) {
             Update update;
             Work work;
-            wstring page;
+            Monitor monitor;
             bool quit, force, reload;
             RuleQuery query;
             {
                 std::scoped_lock lock(mutex);
                 quit = quitting;
                 force = force_quit;
-                page = requested_page;
+                monitor = requested;
                 query = requested_rules;
                 reload = std::exchange(reload_rules, false);
                 update.generation = generation;
-                if (!quit && !jobs.empty()) {
-                    work = std::move(jobs.front());
-                    jobs.pop_front();
-                }
             }
-            if (reload || page != L"Rules") rules.reset();
+            if (reload || monitor != Monitor::rules) rules.reset();
             if (quit) {
                 try {
                     if (state.settings.preferences.restore_proxy) proxy.restore();
@@ -388,15 +410,14 @@ struct Client::Worker {
                     if (!force) {
                         update.error = error_text();
                         update.confirm_quit = true;
-                        events.reset();
                         publish(std::move(update));
-                        events.pause();
+                        std::unique_lock lock(mutex);
+                        quit_decision.wait(lock, [&] { return force_quit || !quitting; });
                         continue;
                     }
                 }
                 stopped();
-                update.shutdown = true;
-                publish(std::move(update));
+                finish(std::move(update));
                 return;
             }
 
@@ -411,14 +432,10 @@ struct Client::Worker {
                 core.record(update.error);
                 announce(update);
                 publish(std::move(update));
-                if (work.action) {
-                    std::scoped_lock lock(mutex);
-                    jobs.push_front(std::move(work));
-                }
                 continue;
             }
 
-            if (page != L"Proxies" && (!state.targets.empty() || !state.testing.empty())) {
+            if (monitor != Monitor::groups && (!state.targets.empty() || !state.testing.empty())) {
                 cancel_checks();
                 state.targets.clear();
                 announce(update);
@@ -432,20 +449,27 @@ struct Client::Worker {
                 update.generation = current;
                 if (state.testing.empty()) next = clock::now();
             }
-            int64_t due = INT64_MAX;
+            double due = std::numeric_limits<double>::max();
             Subscription const* pending{};
             for (auto const& sub : state.settings.subscriptions) {
                 if (sub.hours <= 0 || !downloads.empty()) continue;
-                auto last = sub.updated;
-                if (auto it = state.failures.find(sub.id); it != state.failures.end()) last = std::max(last, it->second.time);
-                auto when = last + 3600LL * sub.hours;
+                auto when = refresh_deadline(sub);
                 if (when < due) { due = when; pending = &sub; }
+            }
+            {
+                std::scoped_lock lock(mutex);
+                if (quitting) continue;
+                if (!jobs.empty()) {
+                    work = std::move(jobs.front());
+                    jobs.pop_front();
+                }
             }
             if (!work.action && pending && due <= now()) {
                 refreshes.push_back(pending->id);
                 continue;
             }
             if (work.action) {
+                active_reply = std::move(work.reply);
                 update.completed = true;
                 try {
                     work.action(*this);
@@ -453,9 +477,11 @@ struct Client::Worker {
                     update.error = error_text();
                     core.record(update.error);
                 }
-                if (work.reply) work.reply(std::exchange(update.error, {}));
+                wstring error;
+                if (active_reply) error.swap(update.error);
                 announce(update);
                 publish(std::move(update));
+                if (active_reply) std::exchange(active_reply, {})(std::move(error));
                 next = clock::now();
                 continue;
             }
@@ -463,20 +489,21 @@ struct Client::Worker {
             // No UI polling or connection snapshot is retained by a hidden window.
             if (seen != update.generation || next <= clock::now()) {
                 seen = update.generation;
-                try { view(update, page, query); }
+                try { view(update, monitor, query); }
                 catch (...) { update.error = error_text(); }
                 if (update.log || update.traffic || update.rules || update.state || !update.error.empty())
                     publish(std::move(update));
                 next = clock::time_point::max();
-                if (page == L"Logs" || (state.running && (page == L"Home" || page == L"Connections")))
+                if (monitor == Monitor::logs || (state.running && (monitor == Monitor::totals || monitor == Monitor::connections)))
                     next = clock::now() + 2s;
-                if (state.running && page == L"Proxies") next = clock::now() + 5s;
+                if (state.running && monitor == Monitor::groups) next = clock::now() + 5s;
                 continue;
             }
             auto timeout = next == clock::time_point::max() ? -1ms :
                 std::max(1ms, std::chrono::duration_cast<std::chrono::milliseconds>(next - clock::now()));
             if (pending) {
-                auto delay = std::chrono::seconds{std::clamp<int64_t>(due - now(), 1, 3600)};
+                auto delay = std::chrono::ceil<std::chrono::milliseconds>(
+                    std::chrono::duration<double>{std::clamp(due - now(), 0.001, 3600.0)});
                 if (timeout < 0ms || timeout > delay) timeout = delay;
             }
             if ((!checks.empty() || !downloads.empty()) && (timeout < 0ms || timeout > 120ms))
@@ -504,14 +531,20 @@ Client::Client(Publish publish, Launch launch)
 Client::~Client() { shutdown(true); }
 
 void Client::submit(Job action, Reply reply) {
-    std::scoped_lock lock(worker->mutex);
+    std::unique_lock lock(worker->mutex);
+    if (!worker->closed_reason.empty() || worker->quitting) {
+        auto reason = worker->closed_reason;
+        lock.unlock();
+        if (reply) reply(reason.empty() ? L"Clashy is shutting down." : std::move(reason));
+        return;
+    }
     worker->jobs.push_back({std::move(action), std::move(reply)});
     worker->events.notify();
 }
 
-uint64_t Client::observe(wstring page, RuleQuery query, bool reload) {
+uint64_t Client::observe(Monitor monitor, RuleQuery query, bool reload) {
     std::scoped_lock lock(worker->mutex);
-    worker->requested_page = std::move(page);
+    worker->requested = monitor;
     worker->requested_rules = std::move(query);
     worker->reload_rules |= reload;
     worker->events.notify();
@@ -522,14 +555,17 @@ void Client::resume() {
     std::scoped_lock lock(worker->mutex);
     worker->quitting = false;
     worker->cancellation = {};
+    worker->quit_decision.notify_one();
     worker->events.notify();
 }
 
 void Client::shutdown(bool force) {
     std::scoped_lock lock(worker->mutex);
+    if (!worker->closed_reason.empty()) return;
     worker->quitting = true;
     worker->cancellation.request_stop();
     worker->force_quit = force;
+    worker->quit_decision.notify_one();
     worker->events.notify();
 }
 
@@ -636,7 +672,7 @@ Client::Job Client::close_connections(std::vector<wstring> ids) {
 
 Client::Job Client::close_all() { return [](Worker& w) { w.core.close(L""); }; }
 
-Client::Job Client::save_subscription(wstring id, wstring name, wstring source, int hours, Assignments assigned) {
+Client::Job Client::save_subscription(wstring id, wstring name, wstring source, int64_t hours, Assignments assigned) {
     auto trim = [](wstring& text) {
         text.erase(0, text.find_first_not_of(L" \t\r\n"));
         text.erase(text.find_last_not_of(L" \t\r\n") + 1);
@@ -645,6 +681,7 @@ Client::Job Client::save_subscription(wstring id, wstring name, wstring source, 
     trim(source);
     return [=](Worker& w) {
         if (name.empty() || source.empty()) throw runtime_error("Enter a name and a subscription source.");
+        if (hours < 0) throw runtime_error("Enter a nonnegative refresh interval.");
         w.state.settings.validate_assignments(assigned);
         auto sub = id.empty() ? Subscription{} : find(w.state.settings, id);
         sub.name = name;
@@ -686,8 +723,8 @@ Client::Job Client::duplicate(wstring id) {
         auto copy = find(next, id);
         copy.id = random_id();
         copy.name += L" copy";
-        next.subscriptions.push_back(copy);
         auto destination = w.cache(copy.id);
+        next.subscriptions.push_back(std::move(copy));
         fs::copy_file(w.cache(id), destination);
         try { w.apply(std::move(next), false); }
         catch (...) { discard(destination); throw; }
@@ -713,16 +750,13 @@ Client::Job Client::activate(wstring id) {
 Client::Job Client::remove(wstring id) {
     return [id](Worker& w) {
         auto next = w.state.settings;
-        bool active = id == next.active;
-        std::erase_if(next.subscriptions, [&](auto const& sub) { return sub.id == id; });
-        if (active && next.subscriptions.empty()) {
+        auto change = next.remove_subscription(id);
+        if (change == SubscriptionChange::missing) return;
+        if (change == SubscriptionChange::stop) {
             w.proxy.restore();
             w.stopped();
-            next.resume = false;
-            next.active.clear();
-        } else if (active) next.active = next.subscriptions.front().id;
-        auto reload = active && !next.active.empty();
-        w.apply(std::move(next), reload);
+        }
+        w.apply(std::move(next), change == SubscriptionChange::reload);
         w.state.failures.erase(id);
         discard(w.cache(id));
     };
@@ -758,16 +792,17 @@ Client::Job Client::remove_overwrite(wstring id) {
 
 Client::Job Client::configure(Options options) {
     return [options = std::move(options)](Worker& w) {
-        if (!options.executable.empty() && (!native_path(options.executable).is_absolute() ||
-            !is_executable(native_path(options.executable)))) throw runtime_error("Choose an existing core executable.");
-        auto next = w.state.settings;
-        next.options.executable = options.executable;
-        if (next.options == options) return w.apply(std::move(next), false);
-        next.options.mode = options.mode;
-        if (options.mode >= 0 && next.options == options && options.executable == w.state.settings.options.executable)
+        if (!options.executable.empty()) {
+            auto path = native_path(options.executable);
+            if (!path.is_absolute() || !is_executable(path)) throw runtime_error("Choose an existing core executable.");
+        }
+        auto const& current = w.state.settings.options;
+        auto change = options.change_from(current);
+        if (change == ConfigChange::mode && options.executable == current.executable)
             return set_mode(options.mode)(w);
+        auto next = w.state.settings;
         next.options = options;
-        w.apply(std::move(next), true);
+        w.apply(std::move(next), change != ConfigChange::unchanged);
     };
 }
 

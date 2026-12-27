@@ -1,6 +1,6 @@
 #pragma once
 #include "WorkspaceView.g.h"
-#include <clashy/model.hpp>
+#include <clashy/desktop/model.hpp>
 #include <functional>
 
 namespace winrt::Clashy::implementation {

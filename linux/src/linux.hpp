@@ -1,5 +1,5 @@
 #pragma once
-#include <clashy/platform.hpp>
+#include <clashy/desktop/platform.hpp>
 #include <gio/gio.h>
 #include <stdexcept>
 

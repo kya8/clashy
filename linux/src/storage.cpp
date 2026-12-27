@@ -163,7 +163,7 @@ void write_settings(fs::path const& file, Settings const& settings) {
         auto choices = Json::object();
         for (auto const& [group,target] : v.selections) choices[utf8(group)] = utf8(target);
         root["subscriptions"].push_back({{"id", utf8(v.id)}, {"name", utf8(v.name)}, {"source", utf8(v.source)},
-            {"hours", v.hours}, {"updated", v.updated}, {"overwrites", strings(v.overwrites)},
+            {"hours", v.hours}, {"updated", v.updated_seconds()}, {"overwrites", strings(v.overwrites)},
             {"selections", std::move(choices)}});
     }
     for (auto const& v : settings.overwrites())

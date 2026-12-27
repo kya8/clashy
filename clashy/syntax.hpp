@@ -1,5 +1,6 @@
 #pragma once
 #include "model.hpp"
+#include <cwctype>
 
 namespace clashy {
 enum class Token { comment, string, keyword, name, number };

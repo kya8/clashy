@@ -13,7 +13,7 @@ else()
     add_subdirectory(../third_party/libyaml libyaml EXCLUDE_FROM_ALL)
 endif()
 
-add_library(clashy_shared STATIC client.cpp model.cpp network.cpp configuration.cpp)
+add_library(clashy_shared STATIC network.cpp configuration.cpp)
 target_compile_features(clashy_shared PUBLIC cxx_std_23)
 target_include_directories(clashy_shared PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(clashy_shared PRIVATE yaml)
@@ -26,6 +26,12 @@ else()
     target_sources(clashy_shared PRIVATE javascript.cpp)
     target_link_libraries(clashy_shared PRIVATE qjs)
 endif()
+
+# Only the Windows and Linux clients opt into the desktop worker.
+add_library(clashy_desktop STATIC EXCLUDE_FROM_ALL desktop/model.cpp desktop/client.cpp)
+target_link_libraries(clashy_desktop PUBLIC clashy_shared)
+
 if(MSVC)
     target_compile_options(clashy_shared PRIVATE /utf-8 /W4 /permissive-)
+    target_compile_options(clashy_desktop PRIVATE /utf-8 /W4 /permissive-)
 endif()
