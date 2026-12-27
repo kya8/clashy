@@ -64,46 +64,39 @@ bool Settings::same_overwrites(Settings const& other) const {
 
 RulePage RuleBrowser::page(RuleQuery const& query) {
     if (filter != query.filter) {
-        filter = query.filter;
-        matches.clear();
-        if (!filter.empty()) {
-            auto contains = [this](wstring const& value) {
-                return std::ranges::search(value, filter, [](wchar_t a, wchar_t b) {
+        if (query.filter.empty()) {
+            index.reset();
+        } else {
+            auto contains = [&](wstring const& value) {
+                return std::ranges::search(value, query.filter, [](wchar_t a, wchar_t b) {
                     return std::towlower(a) == std::towlower(b);
                 }).begin() != value.end();
             };
-            for (size_t i = 0; i < rules.size(); ++i) {
+            index.search([&](size_t i) {
                 auto const& rule = rules[i];
-                if (contains(rule.type) || contains(rule.value) || contains(rule.policy)) matches.push_back(i);
-            }
+                return contains(rule.type) || contains(rule.value) || contains(rule.policy);
+            }, [] { return false; });
         }
+        filter = query.filter;
     }
-    RulePage result;
-    result.total = rules.size();
-    result.count = filter.empty() ? rules.size() : matches.size();
-    result.index = std::min(query.page, result.pages() - 1);
-    auto start = result.index * RulePage::capacity;
-    auto end = std::min(result.count, start + RulePage::capacity);
-    result.rows.reserve(end - start);
-    for (auto i = start; i < end; ++i) result.rows.push_back(rules[filter.empty() ? i : matches[i]]);
-    return result;
+    std::vector<Rule> rows;
+    rows.reserve(std::min(rules.size(), RulePage::capacity));
+    auto info = index.page(query.page, [&](size_t i) { rows.push_back(rules[i]); });
+    return {info, std::move(rows)};
 }
 
 void Traffic::measure_since(Traffic const& previous) {
     if (previous.time == std::chrono::steady_clock::time_point{}) return;
     auto seconds = std::chrono::duration<double>(time - previous.time).count();
     if (seconds <= 0) return;
-    auto rate = [seconds](uint64_t now, uint64_t before) {
-        return now < before ? uint64_t{} : static_cast<uint64_t>(static_cast<double>(now - before) / seconds);
-    };
-    download = rate(received, previous.received);
-    upload = rate(sent, previous.sent);
+    download = bytes_per_second(received, previous.received, seconds);
+    upload = bytes_per_second(sent, previous.sent, seconds);
     std::unordered_map<wstring_view, Connection const*> by_id;
     for (auto const& row : previous.rows) by_id.emplace(row.id, &row);
     for (auto& row : rows) {
         if (auto it = by_id.find(row.id); it != by_id.end()) {
-            row.download = rate(row.received, it->second->received);
-            row.upload = rate(row.sent, it->second->sent);
+            row.download = bytes_per_second(row.received, it->second->received, seconds);
+            row.upload = bytes_per_second(row.sent, it->second->sent, seconds);
         }
     }
 }
