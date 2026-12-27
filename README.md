@@ -1,19 +1,18 @@
 # Intro
 
-Clashy is a native Clash client for macOS 27+ and Windows 11+.
+Clashy is a native Clash client for macOS 27+, Windows 11, and GNU/Linux.
 
 <p align="center">
-  <img src="doc/image/macos-overview.jxl" width="49%"
-       alt="Overview in dark mode on macOS" />
-  <img src="doc/image/windows-overwrites.jxl" width="49%"
-       alt="Overwrites in light mode on Windows" />
+  <img src="doc/image/clashy.png"
+       alt="Clashy on macOS, Windows, and Linux" />
 </p>
 
 ## Features
 
 - A lightweight, focused app with no bloat whatsoever. The release bundle
   (without a core) is only __~6 MB__ unpacked.
-- Native interfaces built with SwiftUI on macOS and WinUI 3 on Windows.
+- Native interfaces built with SwiftUI on macOS, WinUI 3 on Windows, and GTK 4
+  plus Libadwaita on Linux.
   Light/dark mode and alternative app icons are available. View and manage your
   subscriptions, connections, and proxies at a glance.
 - Set and restore system proxy settings automatically, with an opt-in helper
@@ -46,6 +45,14 @@ Extract the ZIP and move __Clashy.app__ into __Applications__.
 Run the MSI for your architecture. It installs a core by default.
 The portable ZIP includes a core and requires the Windows App Runtime
 and Visual C++ runtime. Both packages are unsigned.
+
+## Linux (AMD64 or ARM64)
+
+The release tarball bundles a core and all dependencies, and should work on
+any Linux desktop system with recent glibc.
+Extract it to a stable location, run `integrate.sh` to setup desktop
+integration, and it should appear in your application launcher.
+
 
 > [!NOTE]
 > Clashy is [MIT-licensed](LICENSE). The bundled Mihomo core is licensed
