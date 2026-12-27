@@ -18,3 +18,8 @@ jobs:
     name: Windows
     if: github.event.deleted != true
     uses: ./.github/workflows/windows.yml
+
+  linux:
+    name: Linux
+    if: github.event.deleted != true
+    uses: ./.github/workflows/linux.yml
