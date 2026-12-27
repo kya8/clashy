@@ -38,7 +38,7 @@ class SystemProxy {
 public:
     explicit SystemProxy(fs::path backup) : file(std::move(backup)) {}
     bool active() const { return fs::exists(file); }
-    void enable(State const& state, wstring const& bypass);
+    void enable(CoreStatus const& status, wstring const& bypass);
     void restore();
 private:
     fs::path file;
@@ -62,10 +62,10 @@ struct CoreBackend {
     virtual void mode(int index) = 0;
     virtual void select(wstring const& group, wstring const& target) = 0;
     virtual void close(wstring const& id) = 0;
-    virtual void status(State&, Options const&) = 0;
+    virtual CoreStatus status(ConfigOptions const&) = 0;
+    virtual ProxyCatalog proxies() = 0;
     virtual LatencyRequest check(wstring const&, Target const&, Group const&) const = 0;
-    virtual bool groups(State&) = 0;
-    // Ports published in State must be verified before changing the system proxy.
+    // Verify listener ownership before changing the system proxy.
     virtual bool owns_listener(int, wstring const&) const = 0;
     virtual void clear_logs() = 0;
     virtual void record(wstring) = 0;

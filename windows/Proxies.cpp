@@ -53,7 +53,7 @@ void WorkspaceView::setup_proxies() {
         list.SelectionChanged(listen([this](IInspectable const& sender, auto&&) {
             auto i = Groups().SelectedIndex(), j = sender.as<ListViewBase>().SelectedIndex();
             if (updating || i < 0 || j < 0 || static_cast<size_t>(j) >= target_names.size()) return;
-            auto const& group = state.groups.at(i);
+            auto const& group = state.proxies.groups.at(i);
             if (group.manual() && !owner.pending && target_names.at(j) != group.target)
                 owner.submit(Client::select(group.name, target_names.at(j)));
             else show_targets();
@@ -70,9 +70,9 @@ void WorkspaceView::resize_groups(double ratio) {
 void WorkspaceView::show_groups() {
     updating = true;
     auto items = Groups().Items();
-    int index = state.groups.empty() ? -1 : 0;
+    int index = state.proxies.groups.empty() ? -1 : 0;
     uint32_t i{};
-    for (auto const& group : state.groups) {
+    for (auto const& group : state.proxies.groups) {
         if (group.name == prefs.group) index = static_cast<int>(i);
         auto label = hstring(group.name);
         if (i == items.Size()) items.Append(box_value(label));
@@ -91,10 +91,10 @@ void WorkspaceView::show_groups() {
 }
 
 void WorkspaceView::paint_group(Primitives::SelectorItem const& item, int index) {
-    if (index < 0 || static_cast<size_t>(index) >= state.groups.size()) return;
+    if (index < 0 || static_cast<size_t>(index) >= state.proxies.groups.size()) return;
     auto grid = item.ContentTemplateRoot().try_as<StackPanel>();
     if (!grid) return;
-    auto const& group = state.groups[index];
+    auto const& group = state.proxies.groups[index];
     auto label = group.type + (group.target.empty() ? L"" : L" · " + group.target);
     grid.Children().GetAt(1).as<TextBlock>().Text(label);
     ToolTipService::SetToolTip(grid, box_value(hstring(group.name + L" · " + label)));
@@ -115,7 +115,7 @@ void WorkspaceView::show_targets() {
     CurrentTarget().Visibility(shown(index >= 0));
     if (index < 0) ProxyHint().Text(state.running ? L"No proxy groups" : L"Start Clash to see proxy groups.");
     else {
-        auto const& group = state.groups.at(index);
+        auto const& group = state.proxies.groups.at(index);
         prefs.group = group.name;
         CurrentTarget().Content(box_value(hstring(L"Current · " + group.target)));
         CurrentTarget().IsEnabled(!group.target.empty());
@@ -124,8 +124,8 @@ void WorkspaceView::show_targets() {
             if (!filter.empty() && FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | NORM_IGNORECASE,
                 item.c_str(), -1, filter.c_str(), -1, nullptr, nullptr, nullptr, 0) < 0) continue;
             if (item == group.target) selected = static_cast<int>(names.size());
-            auto it = state.targets.find(item);
-            available |= it != state.targets.end() && it->second.endpoint;
+            auto it = state.proxies.targets.find(item);
+            available |= it != state.proxies.targets.end() && it->second.endpoint;
             testing |= state.testing.contains(item);
             names.push_back(item);
         }
@@ -156,17 +156,17 @@ void WorkspaceView::paint_target(Primitives::SelectorItem const& item, int index
     auto grid = item.ContentTemplateRoot().try_as<Grid>();
     if (!grid) return;
     auto const& name = target_names[index];
-    auto target = state.targets.find(name);
-    auto group = std::ranges::find(state.groups, prefs.group, &clashy::Group::name);
-    if (group == state.groups.end()) return;
+    auto target = state.proxies.targets.find(name);
+    auto group = std::ranges::find(state.proxies.groups, prefs.group, &clashy::Group::name);
+    if (group == state.proxies.groups.end()) return;
     auto parts = grid.Children();
     auto detail = parts.GetAt(0).as<StackPanel>().Children().GetAt(1).as<TextBlock>();
     auto button = parts.GetAt(1).as<Button>();
-    bool endpoint = target != state.targets.end() && target->second.endpoint;
-    wstring type = target == state.targets.end() ? L"Proxy" : target->second.type;
+    bool endpoint = target != state.proxies.targets.end() && target->second.endpoint;
+    wstring type = target == state.proxies.targets.end() ? L"Proxy" : target->second.type;
     if (!endpoint) {
-        auto child = std::ranges::find(state.groups, name, &clashy::Group::name);
-        if (child != state.groups.end() && !child->target.empty()) type += L" · " + child->target;
+        auto child = std::ranges::find(state.proxies.groups, name, &clashy::Group::name);
+        if (child != state.proxies.groups.end() && !child->target.empty()) type += L" · " + child->target;
     }
     detail.Text(type);
     ToolTipService::SetToolTip(grid, box_value(hstring(name + L" · " + type)));

@@ -99,7 +99,7 @@ static void update_proxy_controls(App const& app) {
     if (!state.proxy) {
         if (!desktop_supported()) reason = "System proxy control requires GNOME or KDE Plasma.";
         else if (!state.running) reason = "Start Clash to enable the system proxy.";
-        else reason = utf8(state.proxy_error);
+        else reason = utf8(state.status.proxy_error);
     }
     bool enabled = app.loaded && state.transition.empty() && !app.proxy_pending && reason.empty();
     for (auto id : {"proxy","proxy_switch"}) {
@@ -240,7 +240,7 @@ void App::refresh(bool navigation) {
         toggle_style(widget(id),"success",state.running);
         toggle_style(widget(id),"error",state.failed || (!state.running && state.proxy));
     }
-    set_label(widget("version"),state.running ? utf8(state.version) :
+    set_label(widget("version"),state.running ? utf8(state.status.version) :
         !state.binary_available ? "Choose a core in Clash" :
         settings.options.executable.empty() ? "Bundled mihomo" : "Custom executable");
     auto core = widget("core");
@@ -263,7 +263,7 @@ void App::refresh(bool navigation) {
     set_label(widget("hint0"),sub ? updated(sub->updated_seconds()) : "Add a URL or file");
     set_label(widget("detail1"),mode >= 0 ? utf8(wstring(modes.at(mode))) : "Automatic");
     set_label(widget("hint1"),!state.running ? "Clash is stopped" : state.rule_count ?
-        std::format("{} rules",*state.rule_count) : std::format("{} proxy groups",state.groups.size()));
+        std::format("{} rules",*state.rule_count) : std::format("{} proxy groups",state.proxies.groups.size()));
     if (!state.running) {
         render_totals({});
         if (page == L"Rules") render_rules({});
@@ -332,9 +332,9 @@ void App::receive(Update update, SessionRows rows) {
                 prefs.theme == 1 ? ADW_COLOR_SCHEME_FORCE_LIGHT : ADW_COLOR_SCHEME_DEFAULT);
         auto& next = *update.state;
         auto tray_changed = !tray || old.icon != prefs.icon || old.tray_proxies != prefs.tray_proxies ||
-            next.running != state.running || next.proxy != state.proxy || next.mode != state.mode ||
+            next.running != state.running || next.proxy != state.proxy || next.status.mode != state.status.mode ||
             next.settings.options.mode != state.settings.options.mode ||
-            next.settings.active != state.settings.active || (prefs.tray_proxies && next.groups != state.groups) ||
+            next.settings.active != state.settings.active || (prefs.tray_proxies && next.proxies.groups != state.proxies.groups) ||
             !std::ranges::equal(next.settings.subscriptions,state.settings.subscriptions,[](auto& a, auto& b) {
                 return a.id == b.id && a.name == b.name;
             });

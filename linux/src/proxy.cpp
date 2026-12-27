@@ -46,7 +46,7 @@ struct Gnome {
             groups[name].reset(g_settings_get_child(root.get(),name));
     }
 
-    static Values desired(State const& state, wstring const& bypass) {
+    static Values desired(CoreStatus const& status, wstring const& bypass) {
         Values result = Values::object();
         auto set = [&](string const& key, GVariant* value) {
             g_variant_ref_sink(value);
@@ -55,11 +55,11 @@ struct Gnome {
         };
         set("mode",g_variant_new_string("manual"));
         set("use-same-proxy",g_variant_new_boolean(false));
-        set("http/enabled",g_variant_new_boolean(state.port != 0));
+        set("http/enabled",g_variant_new_boolean(status.ports.http != 0));
         set("http/use-authentication",g_variant_new_boolean(false));
         for (string group : {"http","https","socks","ftp"}) {
-            auto port = group == "socks" ? state.socks : group == "ftp" ? 0 : state.port;
-            set(group + "/host",g_variant_new_string(port ? utf8(state.host).c_str() : ""));
+            auto port = group == "socks" ? status.ports.socks : group == "ftp" ? 0 : status.ports.http;
+            set(group + "/host",g_variant_new_string(port ? utf8(status.host).c_str() : ""));
             if (port) set(group + "/port",g_variant_new_int32(port));
             else result[group + "/port"] = nullptr;
         }
@@ -124,8 +124,8 @@ struct Plasma {
     size_t end{};
     bool found{}, exists{};
 
-    static Values desired(State const& state, wstring const& bypass) {
-        Endpoint http{utf8(state.host),state.port}, socks{utf8(state.host),state.socks};
+    static Values desired(CoreStatus const& status, wstring const& bypass) {
+        Endpoint http{utf8(status.host),status.ports.http}, socks{utf8(status.host),status.ports.socks};
         string skip;
         for (auto const& name : network_list(bypass)) {
             if (!skip.empty()) skip += ',';
@@ -307,11 +307,11 @@ wstring bypass_patterns(wstring const& text) {
     return text;
 }
 
-void SystemProxy::enable(State const& state, wstring const& bypass) {
+void SystemProxy::enable(CoreStatus const& status, wstring const& bypass) {
     bypass_patterns(bypass);
     auto name = desktop();
     use_desktop(name,[&](auto adapter) {
-        auto desired = adapter.desired(state,bypass);
+        auto desired = adapter.desired(status,bypass);
         auto current = adapter.read(desired);
         auto original = current;
         auto previous = active() ? read_file(file) : "";

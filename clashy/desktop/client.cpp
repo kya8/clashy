@@ -119,12 +119,14 @@ struct Client::Worker {
     }
 
     void connect(Settings const& settings) {
-        core.status(state, settings.options);
-        core.groups(state);
+        auto status = core.status(settings.options);
+        auto proxies = core.proxies();
+        state.status = std::move(status);
+        state.proxies = std::move(proxies);
         auto const* sub = settings.current();
         if (!sub) return;
         auto const& selections = sub->selections;
-        for (auto& group : state.groups) {
+        for (auto& group : state.proxies.groups) {
             if (cancellation.stop_requested()) break;
             auto it = selections.find(group.name);
             if (group.manual() && it != selections.end() && it->second != group.target &&
@@ -146,26 +148,23 @@ struct Client::Worker {
 
     void enable_proxy(wstring const& bypass) {
         if (!state.running) throw runtime_error("Start the Clash core before enabling the system proxy.");
-        if (!state.proxy_error.empty()) throw runtime_error(utf8(state.proxy_error));
-        if ((state.port && !core.owns_listener(state.port, state.host)) ||
-            (state.socks && !core.owns_listener(state.socks, state.host)))
+        auto const& status = state.status;
+        if (!status.proxy_error.empty()) throw runtime_error(utf8(status.proxy_error));
+        auto [http, socks] = status.ports;
+        if ((http && !core.owns_listener(http, status.host)) ||
+            (socks && !core.owns_listener(socks, status.host)))
             throw runtime_error("Clash does not own the configured proxy listener. Check for port conflicts.");
-        proxy.enable(state, bypass);
+        proxy.enable(status, bypass);
     }
 
     void stopped() {
         cancel_checks();
         core.stop();
         state.running = false;
-        state.groups.clear();
+        state.status = {};
+        state.proxies = {};
         rules.reset();
-        state.targets.clear();
-        state.socks = 0;
         state.rule_count.reset();
-        state.proxy_error.clear();
-        state.version.clear();
-        state.mode = -1;
-        state.port = 0;
     }
 
     void transition(wstring text) {
@@ -213,7 +212,7 @@ struct Client::Worker {
             else if (auto sub = next.current()) yaml = core.compile(read_file(cache(sub->id)), next);
             else yaml = core.compile("rules: ['MATCH,DIRECT']", next);
         }
-        auto previous_mode = state.mode;
+        auto previous_mode = state.status.mode;
         bool changed_proxy = false;
         bool live = state.running && reload;
         try {
@@ -278,7 +277,8 @@ struct Client::Worker {
             if (check.name.empty()) return true;
             int delay = 0;
             try { delay = check.result.get(); } catch (...) {}
-            if (auto it = state.targets.find(check.name); it != state.targets.end()) {
+            auto& targets = state.proxies.targets;
+            if (auto it = targets.find(check.name); it != targets.end()) {
                 it->second.delay = delay;
                 it->second.history[check.url] = delay;
             }
@@ -345,7 +345,13 @@ struct Client::Worker {
     void view(Update& update, Monitor monitor, RuleQuery const& query) {
         if (monitor == Monitor::logs) update.log = core.logs();
         if (!state.running) return;
-        if (monitor == Monitor::groups && core.groups(state)) announce(update);
+        if (monitor == Monitor::groups) {
+            auto proxies = core.proxies();
+            if (state.proxies != proxies) {
+                state.proxies = std::move(proxies);
+                announce(update);
+            }
+        }
         if (monitor == Monitor::totals || monitor == Monitor::connections) update.traffic = core.connections(monitor == Monitor::connections);
         if (monitor == Monitor::rules) {
             if (!rules) rules.emplace(core.rules());
@@ -435,9 +441,9 @@ struct Client::Worker {
                 continue;
             }
 
-            if (monitor != Monitor::groups && (!state.targets.empty() || !state.testing.empty())) {
+            if (monitor != Monitor::groups && (!state.proxies.targets.empty() || !state.testing.empty())) {
                 cancel_checks();
-                state.targets.clear();
+                state.proxies.targets.clear();
                 announce(update);
             }
             process_checks(update);
@@ -597,11 +603,12 @@ Client::Job Client::clear_logs() { return [](Worker& w) { w.core.clear_logs(); }
 
 Client::Job Client::test(wstring group, std::vector<wstring> names) {
     return [group = std::move(group), names = std::move(names)](Worker& w) {
-        auto it = std::ranges::find(w.state.groups, group, &Group::name);
-        if (it == w.state.groups.end()) return;
+        auto const& [groups, targets] = w.state.proxies;
+        auto it = std::ranges::find(groups, group, &Group::name);
+        if (it == groups.end()) return;
         for (auto const& name : names) {
-            auto target = w.state.targets.find(name);
-            if (target == w.state.targets.end() || !target->second.endpoint ||
+            auto target = targets.find(name);
+            if (target == targets.end() || !target->second.endpoint ||
                 !w.state.testing.insert(name).second) continue;
             w.tests.push_back(w.core.check(name, target->second, *it));
         }
@@ -623,16 +630,15 @@ Client::Job Client::set_mode(int index) {
     return [index](Worker& w) {
         auto next = w.state.settings;
         next.options.mode = routing_mode(index);
-        auto previous = w.state.mode;
         if (!w.state.running) return w.apply(std::move(next), true);
         try {
             w.core.mode(index);
-            w.core.status(w.state, next.options);
-            if (w.state.mode != index) throw runtime_error("Clash did not apply the routing mode.");
+            auto status = w.core.status(next.options);
+            if (status.mode != index) throw runtime_error("Clash did not apply the routing mode.");
             w.apply(std::move(next), false);
+            w.state.status = std::move(status);
         } catch (...) {
-            w.core.mode(previous);
-            w.state.mode = previous;
+            w.core.mode(w.state.status.mode);
             throw;
         }
         w.core.record(L"Routing mode changed to " + wstring(modes.at(index)));
@@ -641,8 +647,9 @@ Client::Job Client::set_mode(int index) {
 
 Client::Job Client::select(wstring group, wstring target) {
     return [group = std::move(group), target = std::move(target)](Worker& w) {
-        auto item = std::ranges::find(w.state.groups, group, &Group::name);
-        if (item == w.state.groups.end() || !item->manual() ||
+        auto& groups = w.state.proxies.groups;
+        auto item = std::ranges::find(groups, group, &Group::name);
+        if (item == groups.end() || !item->manual() ||
             std::ranges::find(item->targets, target) == item->targets.end())
             throw runtime_error("This proxy is no longer available. Refresh the group and try again.");
         auto next = w.state.settings;

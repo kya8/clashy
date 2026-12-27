@@ -81,7 +81,7 @@ WorkspaceView::WorkspaceView(MainWindow& window)
         auto selected = Mode().SelectedItem();
         uint32_t index{};
         if (updating || !state.running || !selected || !Mode().Items().IndexOf(selected, index)) return;
-        if (static_cast<int>(index) != state.mode) owner.submit(Client::set_mode(index));
+        if (static_cast<int>(index) != state.status.mode) owner.submit(Client::set_mode(index));
     }));
     setup_proxies();
     setup_overwrites();
@@ -356,7 +356,7 @@ void WorkspaceView::update_status(bool completed, bool failed) {
     SetupSubscription().IsEnabled(!sub);
     BinaryCheck().Glyph(state.binary_available ? L"\uE73E" : L"\uEA3A");
     ProfileCheck().Glyph(sub ? L"\uE73E" : L"\uEA3A");
-    CoreInfo().Text(state.running ? L"Clash core " + state.version :
+    CoreInfo().Text(state.running ? L"Clash core " + state.status.version :
                     !sub ? L"Add a subscription to begin" : state.binary_available ? L"Ready to start" : L"Choose a Clash core executable");
     CoreIcon().Glyph(state.running ? L"\uE71A" : sub ? L"\uE768" : L"\uE710");
     CoreAction().Text(state.running ? L"Stop Clash" : !sub ? L"Add Subscription" : state.binary_available ? L"Start Clash" : L"Choose Binary…");
@@ -368,9 +368,9 @@ void WorkspaceView::update_status(bool completed, bool failed) {
     ProxyIcon().Glyph(state.proxy ? L"\uE73E" : L"\uEA3A");
     ActiveProfile().Text(sub ? sub->name : L"No subscription");
     ProfileInfo().Text(sub ? updated(sub->updated_seconds()) : L"Choose a file or URL");
-    CurrentMode().Text(state.running ? clashy::modes.at(state.mode) : L"—");
+    CurrentMode().Text(state.running ? clashy::modes.at(state.status.mode) : L"—");
     RoutingHint().Text(!state.running ? L"Clash is stopped" : state.rule_count ?
-                       std::format(L"{} rules", *state.rule_count) : std::format(L"{} proxy groups", state.groups.size()));
+                       std::format(L"{} rules", *state.rule_count) : std::format(L"{} proxy groups", state.proxies.groups.size()));
     if (!state.running) {
         traffic = {};
         if (Nav().SelectedItem() == Rules()) { rule_page = {}; show_text(); }

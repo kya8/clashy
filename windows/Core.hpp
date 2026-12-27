@@ -22,9 +22,9 @@ public:
     void mode(int index) override;
     void select(wstring const& group, wstring const& target) override;
     void close(wstring const& id) override;
-    void status(State& state, Options const& options) override;
+    CoreStatus status(ConfigOptions const& options) override;
+    ProxyCatalog proxies() override;
     LatencyRequest check(wstring const& name, Target const& target, Group const& group) const override;
-    bool groups(State& state) override;
     bool owns_listener(int number, wstring const& host = L"127.0.0.1") const override;
     Traffic connections(bool details) override;
     std::vector<Rule> rules() override;

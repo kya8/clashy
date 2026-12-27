@@ -145,8 +145,8 @@ void App::render_proxies() {
     clear(groups);
     matching_targets.clear();
     current_position = GTK_INVALID_LIST_POSITION;
-    auto current = std::ranges::find(state.groups,selected_group,&Group::name);
-    if (state.groups.empty()) {
+    auto current = std::ranges::find(state.proxies.groups,selected_group,&Group::name);
+    if (state.proxies.groups.empty()) {
         gtk_widget_set_sensitive(test_group,false);
         gtk_widget_set_visible(current_target,false);
         target_model.reset();
@@ -157,9 +157,9 @@ void App::render_proxies() {
             state.running ? "The active configuration has no groups." : "Start Clash to view proxy groups.");
         return;
     }
-    if (current == state.groups.end()) current = state.groups.begin();
+    if (current == state.proxies.groups.end()) current = state.proxies.groups.begin();
     selected_group = current->name;
-    for (auto& group : state.groups) {
+    for (auto& group : state.proxies.groups) {
         auto select = button("",[this,name=group.name] {
             selected_group = name;
             gtk_editable_set_text(GTK_EDITABLE(target_search),"");
@@ -196,8 +196,8 @@ void App::render_proxies() {
         auto title = utf8(name);
         if (!search.empty() && !take(g_utf8_casefold(title.c_str(),-1)).contains(search)) continue;
         if (name == current->target) current_position = names.size();
-        auto it = state.targets.find(name);
-        bool testable = it != state.targets.end() && it->second.endpoint;
+        auto it = state.proxies.targets.find(name);
+        bool testable = it != state.proxies.targets.end() && it->second.endpoint;
         bool checking = state.testing.contains(name);
         available |= testable;
         testing |= checking;
@@ -244,8 +244,8 @@ void App::jump_to_target() {
 }
 
 void App::bind_target(GtkListItem* item) {
-    auto current = std::ranges::find(state.groups,selected_group,&Group::name);
-    if (current == state.groups.end()) return;
+    auto current = std::ranges::find(state.proxies.groups,selected_group,&Group::name);
+    if (current == state.proxies.groups.end()) return;
     auto title = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
     auto name = wide(title);
     auto tile = style(style(row(6),"card"),"tile");
@@ -274,11 +274,11 @@ void App::update_target(TargetTile const& tile, Group const& group) {
     toggle_style(tile.title,"accent",selected);
     gtk_widget_set_can_target(tile.select,group.manual() && !selected);
     gtk_widget_set_focusable(tile.select,group.manual() && !selected);
-    auto it = state.targets.find(name);
-    bool testable = it != state.targets.end() && it->second.endpoint;
-    auto nested = testable ? state.groups.end() : std::ranges::find(state.groups,name,&Group::name);
-    set_label(tile.detail,nested != state.groups.end() ? utf8(nested->target) :
-                         it != state.targets.end() ? utf8(it->second.type) : "");
+    auto it = state.proxies.targets.find(name);
+    bool testable = it != state.proxies.targets.end() && it->second.endpoint;
+    auto nested = testable ? state.proxies.groups.end() : std::ranges::find(state.proxies.groups,name,&Group::name);
+    set_label(tile.detail,nested != state.proxies.groups.end() ? utf8(nested->target) :
+                         it != state.proxies.targets.end() ? utf8(it->second.type) : "");
     gtk_widget_set_visible(tile.test,testable);
     if (!testable) return;
     auto delay = it->second.latency(group.test_url);

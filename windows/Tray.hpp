@@ -107,14 +107,14 @@ public:
         };
         auto modes = submenu(menu, L"Routing Mode", live);
         for (int i = 0; i < static_cast<int>(clashy::modes.size()); ++i)
-            add(modes, std::wstring(clashy::modes[i]), i == state.mode, {mode, {}, {}, i});
+            add(modes, std::wstring(clashy::modes[i]), i == state.status.mode, {mode, {}, {}, i});
         auto profiles = submenu(menu, L"Subscriptions", state.settings.current() ? available : MF_GRAYED);
         for (auto const& sub : state.settings.subscriptions)
             add(profiles, sub.name, sub.id == state.settings.active, {profile, sub.id});
         std::map<HMENU, std::wstring> deferred;
-        auto selectable = std::ranges::any_of(state.groups, &clashy::Group::manual);
+        auto selectable = std::ranges::any_of(state.proxies.groups, &clashy::Group::manual);
         auto groups = submenu(menu, L"Proxies", selectable ? live : MF_GRAYED);
-        for (auto const& group : state.groups) {
+        for (auto const& group : state.proxies.groups) {
             if (!group.manual() || !groups) continue;
             if (auto items = submenu(groups, group.name.c_str(), group.targets.empty() ? MF_GRAYED : live)) {
                 AppendMenuW(items, MF_GRAYED, 0, L"No available targets");
@@ -126,9 +126,9 @@ public:
         on_open = [&](HMENU popup) {
             auto found = deferred.find(popup);
             if (found == deferred.end()) return;
-            auto group = std::ranges::find(state.groups, found->second, &clashy::Group::name);
+            auto group = std::ranges::find(state.proxies.groups, found->second, &clashy::Group::name);
             deferred.erase(found);
-            if (group == state.groups.end() || group->targets.empty()) return;
+            if (group == state.proxies.groups.end() || group->targets.empty()) return;
             DeleteMenu(popup, 0, MF_BYPOSITION);
             for (auto const& name : group->targets)
                 add(popup, name, name == group->target, {target, group->name, name});

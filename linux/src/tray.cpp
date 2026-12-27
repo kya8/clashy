@@ -72,7 +72,7 @@ class Indicator final : public Tray {
         }
         if (s.settings.preferences.tray_proxies) {
             auto proxies = insert(0,"Proxies");
-            for (auto const& group : s.groups) {
+            for (auto const& group : s.proxies.groups) {
                 if (!group.manual()) continue;
                 auto list = insert(proxies,utf8(group.name));
                 for (auto const& target : group.targets)

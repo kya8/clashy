@@ -139,6 +139,24 @@ struct Target {
     }
 };
 
+struct ProxyCatalog {
+    std::vector<Group> groups;
+    std::map<wstring, Target> targets;
+    bool operator==(ProxyCatalog const&) const = default;
+
+    bool needs_providers() const {
+        return std::ranges::any_of(groups, [&](Group const& group) {
+            return std::ranges::any_of(group.targets, [&](auto const& name) { return !targets.contains(name); });
+        });
+    }
+};
+
+struct CoreStatus {
+    int mode = -1;
+    wstring version, host, proxy_error;
+    ProxyPorts ports{0, 0, 0};
+};
+
 struct RefreshFailure {
     double time{};
     wstring message;
@@ -146,20 +164,16 @@ struct RefreshFailure {
 
 struct State {
     Settings settings;
+    CoreStatus status;
+    ProxyCatalog proxies;
     bool running{}, proxy{}, refreshing{}, failed{};
     wstring transition;
-    int mode = -1;
-    int port{}, socks{};
     std::optional<size_t> rule_count;
-    wstring host, proxy_error;
     bool login{}, binary_available{}, bundled_core_available{};
     std::map<wstring, RefreshFailure> failures;
-    wstring version;
-    std::vector<Group> groups;
-    std::map<wstring, Target> targets;
     std::set<wstring> testing;
 
-    int displayed_mode() const { return running ? mode : mode_index(settings.options.mode); }
+    int displayed_mode() const { return running ? status.mode : mode_index(settings.options.mode); }
 };
 
 inline std::wstring bytes(uint64_t value) {

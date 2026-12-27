@@ -67,17 +67,17 @@ wstring bypass_patterns(wstring const& text) {
     return result;
 }
 
-void SystemProxy::enable(State const& state, wstring const& bypass) {
-    if (!state.proxy_error.empty()) throw std::runtime_error(winrt::to_string(state.proxy_error));
-    if (!state.running || (!state.port && !state.socks)) throw std::runtime_error("Enable a local proxy port first.");
-    if (state.host != L"::1" && !Prefix("127.0.0.0/8").contains(winrt::to_string(state.host)))
+void SystemProxy::enable(CoreStatus const& status, wstring const& bypass) {
+    if (!status.proxy_error.empty()) throw std::runtime_error(winrt::to_string(status.proxy_error));
+    if (!status.ports.enabled()) throw std::runtime_error("Enable a local proxy port first.");
+    if (status.host != L"::1" && !Prefix("127.0.0.0/8").contains(winrt::to_string(status.host)))
         throw std::runtime_error("Use a loopback address for the system proxy.");
-    auto host = state.host == L"::1" ? L"[::1]" : state.host;
+    auto host = status.host == L"::1" ? L"[::1]" : status.host;
     wstring server;
-    if (state.port) server = std::format(L"http={0}:{1};https={0}:{1}", host, state.port);
-    if (state.socks) {
+    if (status.ports.http) server = std::format(L"http={0}:{1};https={0}:{1}", host, status.ports.http);
+    if (status.ports.socks) {
         if (!server.empty()) server += L";";
-        server += std::format(L"socks={}:{}", host, state.socks);
+        server += std::format(L"socks={}:{}", host, status.ports.socks);
     }
     ProxyOptions next{PROXY_TYPE_DIRECT | PROXY_TYPE_PROXY, server, bypass_patterns(bypass)};
     ProxyOptions before;

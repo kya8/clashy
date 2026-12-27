@@ -368,25 +368,24 @@ bool Core::owns_listener(int number, wstring const& host) const {
     return false;
 }
 
-void Core::status(State& state, Options const& options) {
+CoreStatus Core::status(ConfigOptions const& options) {
+    CoreStatus result;
     auto config = get(L"/configs");
-    state.version = string_field(get(L"/version"), L"version");
+    result.version = string_field(get(L"/version"), L"version");
     auto mode = string_field(config, L"mode");
-    state.mode = mode == L"global" ? 1 : mode == L"direct" ? 2 : 0;
+    result.mode = mode == L"global" ? 1 : mode == L"direct" ? 2 : 0;
     auto host = local_proxy_host(config.GetNamedBoolean(L"allow-lan", false) ? string_field(config, L"bind-address") : L"");
-    state.proxy_error = host ? L"" : L"Set bind-address to a loopback address or wildcard for the system proxy.";
-    state.host = std::move(host).value_or(L"127.0.0.1");
+    result.proxy_error = host ? L"" : L"Set bind-address to a loopback address or wildcard for the system proxy.";
+    result.host = std::move(host).value_or(L"127.0.0.1");
     auto listener = [&](PCWSTR key, std::optional<uint16_t> requested) {
         int number = static_cast<int>(config.GetNamedNumber(key, 0));
         if (requested && (number != *requested ||
-            (number && state.proxy_error.empty() && !owns_listener(number, state.host))))
+            (number && result.proxy_error.empty() && !owns_listener(number, result.host))))
             throw runtime_error(std::format("Clash could not apply {} {}. Check for port conflicts.", to_string(key), *requested));
         return number;
     };
-    ProxyPorts ports{listener(L"mixed-port", options.mixed), listener(L"port", options.http),
+    result.ports = {listener(L"mixed-port", options.mixed), listener(L"port", options.http),
                      listener(L"socks-port", options.socks)};
-    state.port = ports.http;
-    state.socks = ports.socks;
 
     auto ranges = [&](PCWSTR key) -> std::optional<JsonArray> {
         auto value = config.GetNamedValue(key, nullptr);
@@ -394,12 +393,13 @@ void Core::status(State& state, Options const& options) {
         return value.GetArray();
     };
     auto auth = config.GetNamedValue(L"authentication", nullptr);
-    auto client = local_proxy_client(to_string(state.host));
+    auto client = local_proxy_client(to_string(result.host));
     if (auth && auth.ValueType() == JsonValueType::Array && auth.GetArray().Size())
-        state.proxy_error = L"The local proxy requires authentication. Configure the system proxy manually.";
+        result.proxy_error = L"The local proxy requires authentication. Configure the system proxy manually.";
     else if (!lan_allows(client, ranges(L"lan-allowed-ips"), ranges(L"lan-disallowed-ips"),
                          [](auto const& entry) { return to_string(entry.GetString()); }))
-        state.proxy_error = std::format(L"The LAN ranges block the local proxy. Allow {}.", wstring_view(to_hstring(client)));
+        result.proxy_error = std::format(L"The LAN ranges block the local proxy. Allow {}.", wstring_view(to_hstring(client)));
+    return result;
 }
 
 static Target read_target(JsonObject const& object) {
@@ -423,9 +423,9 @@ static Target read_target(JsonObject const& object) {
     return target;
 }
 
-bool Core::groups(State& state) {
-    std::vector<Group> groups;
-    std::map<wstring, Target> targets;
+ProxyCatalog Core::proxies() {
+    ProxyCatalog catalog;
+    auto& [groups, targets] = catalog;
     for (auto const& pair : get(L"/proxies").GetNamedObject(L"proxies")) {
         auto object = pair.Value().GetObject();
         targets.emplace(pair.Key(), read_target(object));
@@ -441,10 +441,7 @@ bool Core::groups(State& state) {
         for (auto const& value : all.GetArray()) group.targets.emplace_back(value.GetString());
         groups.push_back(std::move(group));
     }
-    bool missing = std::ranges::any_of(groups, [&](auto const& group) {
-        return std::ranges::any_of(group.targets, [&](auto const& name) { return !targets.contains(name); });
-    });
-    if (missing) {
+    if (catalog.needs_providers()) {
         try {
             for (auto const& provider : get(L"/providers/proxies").GetNamedObject(L"providers")) {
                 auto proxies = provider.Value().GetObject().GetNamedValue(L"proxies", nullptr);
@@ -467,10 +464,7 @@ bool Core::groups(State& state) {
         if (primary(a) != primary(b)) return primary(a);
         return a.name < b.name;
     });
-    if (state.groups == groups && state.targets == targets) return false;
-    state.groups = std::move(groups);
-    state.targets = std::move(targets);
-    return true;
+    return catalog;
 }
 
 LatencyRequest Core::check(wstring const& name, Target const& target, Group const& group) const {

@@ -204,8 +204,8 @@ public:
     void close(wstring const& id) override {
         request(id.empty() ? "/connections" : "/connections/" + escape(id),"DELETE");
     }
-    void status(State&, Options const&) override;
-    bool groups(State&) override;
+    CoreStatus status(ConfigOptions const&) override;
+    ProxyCatalog proxies() override;
     LatencyRequest check(wstring const&, Target const&, Group const&) const override;
     Traffic connections(bool details) override;
     std::vector<Rule> rules() override;
@@ -307,32 +307,32 @@ void Core::stop() noexcept {
     port = 0;
 }
 
-void Core::status(State& state, Options const& options) {
+CoreStatus Core::status(ConfigOptions const& options) {
+    CoreStatus result;
     auto json = get("/configs");
-    state.version = field(get("/version"),"version");
+    result.version = field(get("/version"),"version");
     auto mode = json.value("mode","rule");
-    state.mode = mode == "direct" ? 2 : mode == "global" ? 1 : 0;
+    result.mode = mode == "direct" ? 2 : mode == "global" ? 1 : 0;
     auto host = local_proxy_host(json.value("allow-lan", false) ? field(json, "bind-address") : L"");
     if (host && host->starts_with(L"127.") && !Prefix("127.0.0.0/8").contains(utf8(*host))) host.reset();
-    state.proxy_error = host ? L"" : L"Use a loopback address or wildcard for the local proxy.";
-    state.host = std::move(host).value_or(L"127.0.0.1");
+    result.proxy_error = host ? L"" : L"Use a loopback address or wildcard for the local proxy.";
+    result.host = std::move(host).value_or(L"127.0.0.1");
     auto listener = [&](char const* name, std::optional<uint16_t> setting) {
         int port = json.value(name,0);
         if (setting && (*setting != port ||
-            (port && state.proxy_error.empty() && !owns_listener(port,state.host))))
+            (port && result.proxy_error.empty() && !owns_listener(port,result.host))))
             throw runtime_error("Clash could not apply " + string(name) + " " + port_text(setting) + ".");
         return port;
     };
-    ProxyPorts ports{listener("mixed-port", options.mixed), listener("port", options.http),
+    result.ports = {listener("mixed-port", options.mixed), listener("port", options.http),
                      listener("socks-port", options.socks)};
-    state.port = ports.http;
-    state.socks = ports.socks;
     auto ranges = [&](char const* key) { return json[key].get_ptr<Json::array_t const*>(); };
-    if (!ports.enabled()) state.proxy_error = L"Enable a local proxy listener first.";
-    else if (!json["authentication"].empty()) state.proxy_error = L"The proxy requires authentication.";
-    else if (!lan_allows(local_proxy_client(utf8(state.host)), ranges("lan-allowed-ips"), ranges("lan-disallowed-ips"),
+    if (!result.ports.enabled()) result.proxy_error = L"Enable a local proxy listener first.";
+    else if (!json["authentication"].empty()) result.proxy_error = L"The proxy requires authentication.";
+    else if (!lan_allows(local_proxy_client(utf8(result.host)), ranges("lan-allowed-ips"), ranges("lan-disallowed-ips"),
                          [](Json const& entry) -> string_view { return entry.get_ref<string const&>(); }))
-        state.proxy_error = L"The LAN access rules block the local proxy.";
+        result.proxy_error = L"The LAN access rules block the local proxy.";
+    return result;
 }
 
 Target read_target(Json const& obj) {
@@ -351,9 +351,9 @@ Target read_target(Json const& obj) {
     return result;
 }
 
-bool Core::groups(State& state) {
-    std::vector<Group> groups;
-    std::map<wstring,Target> targets;
+ProxyCatalog Core::proxies() {
+    ProxyCatalog catalog;
+    auto& [groups, targets] = catalog;
     auto data = get("/proxies");
     for (auto const& [key,item] : data.at("proxies").items()) {
         auto name = wide(key);
@@ -364,9 +364,7 @@ bool Core::groups(State& state) {
         for (auto const& item_name : item.at("all")) group.targets.push_back(wide(item_name.get<string>()));
         groups.push_back(std::move(group));
     }
-    if (std::ranges::any_of(groups,[&](Group const& group){
-        return std::ranges::any_of(group.targets,[&](auto const& name){ return !targets.contains(name); });
-    })) {
+    if (catalog.needs_providers()) {
         try {
             auto providers = get("/providers/proxies");
             for (auto& [key,provider] : providers["providers"].items()) {
@@ -383,10 +381,7 @@ bool Core::groups(State& state) {
         auto first = [](Group const& g) { return g.manual() && wcscasecmp(g.name.c_str(),L"Proxies")==0; };
         return first(a) != first(b) ? first(a) : a.name < b.name;
     });
-    if (state.groups == groups && state.targets == targets) return false;
-    state.groups = std::move(groups);
-    state.targets = std::move(targets);
-    return true;
+    return catalog;
 }
 
 LatencyRequest Core::check(wstring const& name, Target const& target, Group const& group) const {
