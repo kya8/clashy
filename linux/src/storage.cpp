@@ -215,9 +215,9 @@ Settings read_settings(fs::path const& file) {
         p.theme < 0 || p.theme > 2)
         throw runtime_error("Invalid workspace settings.");
     for (auto const& item : root.at("overwrites")) {
-        settings.save_overwrite({field(item,"id"), item.at("name"), item.at("priority"), item.at("global"),
-            item.at("javascript").get<bool>() ? OverwriteMode::javascript : OverwriteMode::yaml,
-            item.at("source")});
+        auto mode = item.at("javascript").get<bool>() ? OverwriteMode::javascript : OverwriteMode::yaml;
+        settings.save_overwrite({{item.at("name"), mode, item.at("source")},
+                                 field(item,"id"), item.at("priority"), item.at("global")});
     }
     for (auto const& item : root.at("subscriptions")) {
         auto id = field(item, "id");

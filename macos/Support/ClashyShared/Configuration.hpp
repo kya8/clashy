@@ -30,7 +30,7 @@ inline ConfigurationResult checked_configuration(auto operation) {
     }
 }
 
-using Overwrites = std::vector<Overwrite>;
+using Overwrites = std::vector<OverwriteStep>;
 
 inline ConfigurationResult compile_configuration(std::string_view yaml, ConfigOptions const& options,
                                                  Overwrites const& steps,

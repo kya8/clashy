@@ -218,8 +218,8 @@ void App::edit(Overwrite item) {
     gtk_widget_set_size_request(pane,-1,230);
     add(form.body,pane);
     auto read = [=,id=item.id] {
-        return Overwrite{id,value(name),parse_priority(value(priority)),checked(global),
-            OverwriteMode(index(type)),content(buffer)};
+        return Overwrite{{value(name),OverwriteMode(index(type)),content(buffer)},
+            id,parse_priority(value(priority)),checked(global)};
     };
     auto test = button("Test",[this,read] {
         try {

@@ -11,6 +11,13 @@ namespace clashy {
 inline constexpr std::array modes{L"Rule"sv, L"Global"sv, L"Direct"sv};
 
 using Assignments = std::set<wstring>;
+
+struct Overwrite : OverwriteStep {
+    wstring id;
+    uint64_t priority{};
+    bool global{};
+    bool operator==(Overwrite const&) const = default;
+};
 uint64_t parse_priority(std::string_view text);
 
 struct Subscription {
@@ -97,7 +104,7 @@ struct Settings {
     void save_overwrite(Overwrite item);
     void remove_overwrite(wstring const& id);
     void validate_assignments(Assignments const& ids) const;
-    std::vector<Overwrite const*> active_overwrites() const;
+    std::vector<OverwriteStep const*> active_overwrites() const;
     bool same_overwrites(Settings const& other) const;
 
     Subscription const* current() const {

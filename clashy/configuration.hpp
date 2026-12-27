@@ -15,10 +15,10 @@ std::string setting_mode(std::string_view yaml, RoutingMode mode);
 
 // The isolated compiler receives only the active overwrites, in execution order.
 std::string configuration(std::string_view yaml, ConfigOptions const& options,
-                          std::span<Overwrite const> overwrites, uint16_t port, std::string_view secret);
+                          std::span<OverwriteStep const> overwrites, uint16_t port, std::string_view secret);
 
 // Desktop subscriptions also validate their listener entries and normalize scalars.
 std::string subscription_configuration(std::string_view yaml, ConfigOptions const& options,
-                                       std::span<Overwrite const* const> overwrites,
+                                       std::span<OverwriteStep const* const> overwrites,
                                        uint16_t port, std::string_view secret);
 }

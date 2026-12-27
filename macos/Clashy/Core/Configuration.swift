@@ -76,9 +76,21 @@ struct CoreOverrides: Codable, Equatable {
     }
 }
 
+struct OverwriteStep: Codable, Equatable {
+    let name: String
+    let mode: OverwriteMode
+    let source: String
+
+    fileprivate var shared: clashy.OverwriteStep {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clashy.OverwriteStep(name: std.string(trimmed.precomposedStringWithCanonicalMapping),
+                                   mode: mode == .javascript ? .javascript : .yaml, source: std.string(source))
+    }
+}
+
 struct ConfigRequest: Codable {
     var upstream: String
-    var overwrites: [ConfigOverwrite]
+    var overwrites: [OverwriteStep]
     var overrides: CoreOverrides
     var controller_port: UInt16
     var secret: String
@@ -87,19 +99,6 @@ struct ConfigRequest: Codable {
 extension String {
     func withView<T>(_ body: (std.string_view) throws -> T) rethrows -> T {
         try withCString { try body(std.string_view($0, $0.advanced(by: utf8.count))) }
-    }
-}
-
-extension ConfigOverwrite {
-    fileprivate var shared_overwrite: clashy.Overwrite {
-        var value = clashy.Overwrite()
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        value.name = std.string(trimmed.precomposedStringWithCanonicalMapping)
-        value.priority = UInt64(priority)
-        value.global = is_global
-        value.mode = mode == .javascript ? .javascript : .yaml
-        value.source = std.string(source)
-        return value
     }
 }
 
@@ -131,7 +130,7 @@ enum Configuration {
         var steps = clashy.Overwrites()
         steps.reserve(request.overwrites.count)
         for item in request.overwrites where !item.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            steps.push_back(item.shared_overwrite)
+            steps.push_back(item.shared)
         }
         return try request.upstream.withView { yaml in
             try request.secret.withView { secret in

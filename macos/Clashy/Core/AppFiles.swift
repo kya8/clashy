@@ -143,9 +143,12 @@ struct SavedState: Codable, Equatable {
         Set(overwrites.lazy.filter { !$0.is_global }.map(\.id))
     }
 
-    var active_overwrites: [ConfigOverwrite] {
+    var active_overwrites: [OverwriteStep] {
         guard let active else { return [] }
-        return overwrites.filter { $0.is_global || active.overwrites.contains($0.id) }
+        return overwrites.compactMap {
+            guard $0.is_global || active.overwrites.contains($0.id) else { return nil }
+            return OverwriteStep(name: $0.name, mode: $0.mode, source: $0.source)
+        }
     }
 
     init() {}

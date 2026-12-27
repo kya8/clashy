@@ -106,8 +106,8 @@ void Settings::validate_assignments(Assignments const& ids) const {
     }
 }
 
-std::vector<Overwrite const*> Settings::active_overwrites() const {
-    std::vector<Overwrite const*> result;
+std::vector<OverwriteStep const*> Settings::active_overwrites() const {
+    std::vector<OverwriteStep const*> result;
     if (auto sub = current()) {
         for (auto const& item : ordered) {
             if (item.global || sub->overwrites.contains(item.id)) result.push_back(&item);

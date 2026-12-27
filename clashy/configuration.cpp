@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <variant>
@@ -389,21 +390,21 @@ std::string setting_mode(std::string_view yaml, RoutingMode mode) {
 
 namespace {
 string compile(std::string_view yaml, Document kind, ConfigOptions const& options,
-               std::span<Overwrite const* const> overwrites, uint16_t port, std::string_view secret) {
+               auto const& overwrites, uint16_t port, std::string_view secret) {
     auto root = Reader{}.parse(yaml, kind);
-    for (auto item : overwrites) {
-        if (item->source.find_first_not_of(" \t\r\n") == string::npos) continue;
+    for (auto const& item : overwrites) {
+        if (item.source.find_first_not_of(" \t\r\n") == string::npos) continue;
         try {
-            if (item->mode == OverwriteMode::yaml) {
-                auto patch = Reader{}.parse(item->source, Document::overlay);
+            if (item.mode == OverwriteMode::yaml) {
+                auto patch = Reader{}.parse(item.source, Document::overlay);
                 apply_overlay(root.map(), patch.map());
             } else {
                 string input;
                 emit(input, root, Format::json);
-                root = Reader{}.parse(run_javascript(item->source, input));
+                root = Reader{}.parse(run_javascript(item.source, input));
             }
         } catch (std::exception const& e) {
-            throw runtime_error(std::format("Stopped at overwrite “{}”. {}", item->name, e.what()));
+            throw runtime_error(std::format("Stopped at overwrite “{}”. {}", item.name, e.what()));
         }
     }
     auto& fields = root.map();
@@ -471,17 +472,15 @@ string compile(std::string_view yaml, Document kind, ConfigOptions const& option
 }
 
 std::string configuration(std::string_view yaml, ConfigOptions const& options,
-                          std::span<Overwrite const> overwrites, uint16_t port, std::string_view secret) {
-    std::vector<Overwrite const*> active;
-    active.reserve(overwrites.size());
-    for (auto const& item : overwrites) active.push_back(&item);
-    return compile(yaml, Document::mapping, options, active, port, secret);
+                          std::span<OverwriteStep const> overwrites, uint16_t port, std::string_view secret) {
+    return compile(yaml, Document::mapping, options, overwrites, port, secret);
 }
 
 std::string subscription_configuration(std::string_view yaml, ConfigOptions const& options,
-                                       std::span<Overwrite const* const> overwrites,
+                                       std::span<OverwriteStep const* const> overwrites,
                                        uint16_t port, std::string_view secret) {
-    return compile(yaml, Document::subscription, options, overwrites, port, secret);
+    auto steps = overwrites | std::views::transform([](auto item) -> auto const& { return *item; });
+    return compile(yaml, Document::subscription, options, steps, port, secret);
 }
 
 ConfigChange ConfigOptions::change_from(ConfigOptions const& previous) const {

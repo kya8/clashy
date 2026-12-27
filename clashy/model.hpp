@@ -22,14 +22,11 @@ enum class RoutingMode { rule, global, direct };
 enum class LogLevel { debug, info, warning, error, silent };
 enum class OverwriteMode { yaml, javascript };
 
-struct Overwrite {
-    wstring id;
+struct OverwriteStep {
     std::string name;
-    uint64_t priority{};
-    bool global{};
     OverwriteMode mode{};
     std::string source;
-    bool operator==(Overwrite const&) const = default;
+    bool operator==(OverwriteStep const&) const = default;
 };
 
 enum class ConfigChange { unchanged, mode, reload };
