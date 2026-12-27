@@ -308,14 +308,33 @@ struct CoreAPI: Sendable {
         _ = try await send(url)
     }
 
-    func set_mode(_ mode: RoutingMode) async throws {
+    private func patch(_ fields: some Encodable) async throws {
         var url = request("configs")
         url.httpMethod = "PATCH"
-        try set_body(["mode": mode.rawValue], on: &url)
+        try set_body(fields, on: &url)
         _ = try await send(url)
     }
 
-    func reload(_ yaml: String) async throws {
+    func set_mode(_ mode: RoutingMode) async throws {
+        try await patch(["mode": mode.rawValue])
+    }
+
+    @concurrent func reload(_ yaml: String) async throws {
+        // Rollback must still work when another field in the new status failed to decode.
+        struct Listeners: Decodable {
+            let mixed, socks: CInt
+            enum CodingKeys: String, CodingKey {
+                case mixed = "mixed-port", socks = "socks-port"
+            }
+        }
+        let current: Listeners = try await get("configs")
+        guard let release = yaml.withView({ clashy.checked_release($0, current.mixed, current.socks).value }) else {
+            throw ClashyError("Couldn’t determine which proxy listeners to release.")
+        }
+        var fields = [String: Int]()
+        if release.mixed { fields["mixed-port"] = 0 }
+        if release.socks { fields["socks-port"] = 0 }
+        if !fields.isEmpty { try await patch(fields) }
         var url = request("configs?force=true")
         url.httpMethod = "PUT"
         try set_body(["payload": yaml], on: &url)
@@ -342,7 +361,7 @@ struct CoreAPI: Sendable {
         return url
     }
 
-    private func set_body(_ body: [String: String], on url: inout URLRequest) throws {
+    private func set_body(_ body: some Encodable, on url: inout URLRequest) throws {
         url.setValue("application/json", forHTTPHeaderField: "Content-Type")
         url.httpBody = try JSONEncoder().encode(body)
     }

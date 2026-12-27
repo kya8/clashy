@@ -293,6 +293,15 @@ std::string Core::compile(std::string_view source, Settings const& settings) con
 }
 
 void Core::reload(std::string_view yaml) {
+    auto current = get(L"/configs");
+    auto release = listeners_to_release(yaml, static_cast<int>(current.GetNamedNumber(L"mixed-port", 0)),
+                                        static_cast<int>(current.GetNamedNumber(L"socks-port", 0)));
+    if (release.mixed || release.socks) {
+        JsonObject patch;
+        if (release.mixed) patch.SetNamedValue(L"mixed-port", JsonValue::CreateNumberValue(0));
+        if (release.socks) patch.SetNamedValue(L"socks-port", JsonValue::CreateNumberValue(0));
+        request(L"/configs", L"PATCH", json(patch));
+    }
     JsonObject data;
     put(data, L"payload", to_hstring(yaml));
     request(L"/configs?force=true", L"PUT", json(data));

@@ -42,6 +42,14 @@ inline ConfigurationResult checked_mode(std::string_view yaml, std::string_view 
     return checked_configuration([&] { return setting_mode(yaml, mode); });
 }
 
+inline std::optional<ListenerRelease> checked_release(std::string_view yaml, int mixed, int socks) {
+    try {
+        return listeners_to_release(yaml, mixed, socks);
+    } catch (std::exception const&) {
+        return std::nullopt;
+    }
+}
+
 inline ConfigurationResult checked_yaml(std::string_view yaml) {
     return checked_configuration([&] {
         validate_yaml(yaml);

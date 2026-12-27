@@ -145,12 +145,25 @@ struct Reader {
         return result;
     }
 
-    Node parse(std::string_view text, Document kind = Document::mapping) {
+    void start(std::string_view text) {
         if (text.size() > document.bytes) throw runtime_error("YAML exceeds 32 MiB.");
         if (text.empty()) text = ""; // libyaml requires non-null input even for zero bytes.
         yaml_parser_set_input_string(&parser, reinterpret_cast<unsigned char const*>(text.data()), text.size());
         advance(); // stream start
         advance();
+    }
+
+    void skip_value() {
+        int depth = 0;
+        do {
+            if (event.type == YAML_MAPPING_START_EVENT || event.type == YAML_SEQUENCE_START_EVENT) ++depth;
+            if (event.type == YAML_MAPPING_END_EVENT || event.type == YAML_SEQUENCE_END_EVENT) --depth;
+            advance();
+        } while (depth > 0);
+    }
+
+    Node parse(std::string_view text, Document kind = Document::mapping) {
+        start(text);
         if (kind == Document::overlay && event.type == YAML_STREAM_END_EVENT) return Node{Node::Map{}};
         if (event.type != YAML_DOCUMENT_START_EVENT) throw runtime_error("Expected one YAML document.");
         advance();
@@ -332,19 +345,36 @@ string serialize(Node const& root, Format format) {
 }
 }
 
-ListenerPorts listener_ports(std::string_view yaml) {
-    auto root = Reader{}.parse(yaml, Document::subscription);
-    auto& fields = root.map();
-    auto port = [&](char const* key) {
-        auto it = fields.find(key);
-        if (it == fields.end()) return 0;
-        auto& text = it->second.scalar();
+ListenerRelease listeners_to_release(std::string_view yaml, int mixed, int socks) {
+    if (!mixed && !socks) return {};
+    // Compilation has already expanded aliases. Only read the top-level
+    // listener scalars, without rebuilding large proxy and rule lists.
+    Reader reader;
+    reader.start(yaml);
+    reader.advance(); // document start
+    if (reader.event.type != YAML_MAPPING_START_EVENT) throw runtime_error("Expected a YAML mapping.");
+    reader.advance();
+    int http{}, next_socks{};
+    while (reader.event.type != YAML_MAPPING_END_EVENT) {
+        auto key = reader.read(1);
+        auto const& name = key.scalar();
+        if ((name != "port" && name != "socks-port") || reader.event.type != YAML_SCALAR_EVENT) {
+            reader.skip_value();
+            continue;
+        }
+        auto field = reader.read(1);
+        string text;
+        json_scalar(text, std::get<Scalar>(field.value));
         int value{};
         auto end = text.data() + text.size();
         auto result = std::from_chars(text.data(), end, value);
-        return result.ec == std::errc{} && result.ptr == end ? value : 0;
-    };
-    return {port("port"), port("socks-port"), port("mixed-port")};
+        if (result.ec == std::errc{} && result.ptr == end)
+            (name == "port" ? http : next_socks) = value;
+    }
+    // Mihomo binds HTTP, then SOCKS, then mixed. A later listener still
+    // owns its old port when an earlier one tries to bind it.
+    return {.mixed = mixed && (mixed == http || mixed == next_socks),
+            .socks = socks && socks == http};
 }
 
 void validate_yaml(std::string_view yaml) {

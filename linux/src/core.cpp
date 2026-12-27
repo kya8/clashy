@@ -187,18 +187,12 @@ public:
         return configuration(source, settings, port, secret);
     }
     void reload(string_view yaml) override {
-        // mihomo binds HTTP, then SOCKS, then mixed. Release any later
-        // listener whose port is about to be reused by an earlier one.
         auto current = get("/configs");
-        auto mixed = current.value("mixed-port",0);
-        auto socks = current.value("socks-port",0);
-        if (mixed || socks) {
-            auto next = listener_ports(yaml);
-            Json release = Json::object();
-            if (mixed && (next.http == mixed || next.socks == mixed)) release["mixed-port"] = 0;
-            if (socks && next.http == socks) release["socks-port"] = 0;
-            if (!release.empty()) request("/configs","PATCH",release);
-        }
+        auto release = listeners_to_release(yaml, current.value("mixed-port",0), current.value("socks-port",0));
+        Json patch = Json::object();
+        if (release.mixed) patch["mixed-port"] = 0;
+        if (release.socks) patch["socks-port"] = 0;
+        if (!patch.empty()) request("/configs","PATCH",patch);
         request("/configs?force=true","PUT",{{"payload",yaml}});
     }
     void accept(string yaml) override { accepted = std::move(yaml); }

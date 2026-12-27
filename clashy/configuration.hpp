@@ -3,10 +3,13 @@
 #include <span>
 
 namespace clashy {
-struct ListenerPorts {
-    int http{}, socks{}, mixed{};
+struct ListenerRelease {
+    bool mixed, socks;
 };
-ListenerPorts listener_ports(std::string_view yaml);
+
+// Supply the compiled configuration and the controller's current raw ports.
+ListenerRelease listeners_to_release(std::string_view yaml, int mixed, int socks);
+
 void validate_yaml(std::string_view yaml);
 std::string setting_mode(std::string_view yaml, std::string_view mode);
 
