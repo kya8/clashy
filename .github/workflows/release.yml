@@ -16,7 +16,7 @@ on:
         required: true
 
 # A branch push and its tag dispatch can target the same commit. Let the
-# second run recheck for an existing release before building either platform.
+# second run recheck for an existing release before building packages.
 concurrency:
   group: release-${{ github.ref_type }}-${{ github.sha }}
   cancel-in-progress: false
@@ -94,9 +94,16 @@ jobs:
     with:
       tag: ${{ needs.candidate.outputs.tag }}
 
+  linux:
+    needs: candidate
+    if: needs.candidate.outputs.tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/linux.yml
+
   release:
     name: Build macOS and publish release
-    needs: [candidate, windows]
+    needs: [candidate, windows, linux]
     if: github.ref == 'refs/heads/release' && !github.event.deleted
     runs-on: xcode-27
     permissions:
@@ -123,7 +130,7 @@ jobs:
           tag=$(.github/scripts/release-tag.sh)
           if [[ -n "$tag" && ( "$tag" != "$EXPECTED_TAG" ||
                 "$(git rev-parse "refs/tags/$tag")" != "$EXPECTED_TAG_SHA" ) ]]; then
-            echo "::error::The release tag changed during the Windows build."
+            echo "::error::The release tag changed while preparing the packages."
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -159,7 +166,15 @@ jobs:
           merge-multiple: true
           skip-decompress: true
 
-      - name: Publish macOS and Windows packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.check.outputs.tag != ''
+        with:
+          pattern: clashy-linux-*
+          path: ${{ runner.temp }}/linux
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Publish macOS, Linux and Windows packages
         if: steps.check.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -171,6 +186,13 @@ jobs:
           version=${TAG//[\/#]/-}
           archive="$out/clashy-$version-macos-arm64"
           assets=("$archive.zip" "$archive-with-core.zip")
+          for arch in amd64 arm64; do
+            src="$RUNNER_TEMP/linux/clashy-linux-$arch.tar.xz"
+            dst="$RUNNER_TEMP/linux/clashy-$version-linux-$arch.tar.xz"
+            test -s "$src"
+            mv "$src" "$dst"
+            assets+=("$dst")
+          done
           for arch in x64 arm64; do
             for suffix in .msi -with-core.zip; do
               src="$RUNNER_TEMP/windows/clashy-windows-$arch-unsigned$suffix"
@@ -207,6 +229,9 @@ jobs:
           Windows packages are unsigned. The **.msi** installer selects the Clash core by default.
           The Windows portable ZIP includes the core. On macOS, choose **-with-core.zip**
           for the bundled core or the smaller ZIP to supply your own.
+
+          Both Linux archives include the core and require Wayland and glibc 2.35 or later.
+          [Linux build script]($source_url/linux/build.sh) · [Core build]($source_url/linux/packaging/core.sh)
 
           Clash core $mihomo_tag (GPLv3)
           [Source code]($upstream/tree/$mihomo_tag) · [macOS build script]($source_url/macos/Scripts/prepare-mihomo.sh) · [Windows build script]($source_url/windows/prepare-core.ps1) · [Dependency sources]($upstream/releases/download/$mihomo_tag/vendor.tar.gz)
