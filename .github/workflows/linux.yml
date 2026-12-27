@@ -37,6 +37,7 @@ jobs:
 
       - name: Build, audit and package the Wayland app
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory "$GITHUB_WORKSPACE/third_party/mihomo"
           linux/build.sh
 
