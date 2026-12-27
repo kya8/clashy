@@ -1,0 +1,257 @@
+#include "app.hpp"
+
+namespace clashy {
+void notify(string const& title, string const& message) {
+    auto bus = g_application_get_dbus_connection(g_application_get_default());
+    if (!bus) return;
+    auto text = take(g_markup_escape_text(message.c_str(),-1));
+    g_dbus_connection_call(bus,"org.freedesktop.Notifications","/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications","Notify",
+        g_variant_new("(susssasa{sv}i)","Clashy",0u,app_id,title.c_str(),text.c_str(),nullptr,nullptr,-1),
+        nullptr,G_DBUS_CALL_FLAGS_NONE,3000,nullptr,nullptr,nullptr);
+}
+
+namespace {
+constexpr auto watcher_name = "org.kde.StatusNotifierWatcher";
+constexpr auto item_name = "org.kde.StatusNotifierItem";
+constexpr auto menu_name = "com.canonical.dbusmenu";
+constexpr auto item_path = "/StatusNotifierItem";
+constexpr auto menu_path = "/Menu";
+
+struct Item {
+    string title;
+    std::function<void()> run;
+    int active = -1;
+    std::vector<int> children;
+
+    GVariant* properties() const {
+        GVariantBuilder props;
+        g_variant_builder_init(&props,G_VARIANT_TYPE_VARDICT);
+        g_variant_builder_add(&props,"{sv}","label",g_variant_new_string(title.c_str()));
+        if (!run && children.empty()) g_variant_builder_add(&props,"{sv}","enabled",g_variant_new_boolean(false));
+        if (!children.empty()) g_variant_builder_add(&props,"{sv}","children-display",g_variant_new_string("submenu"));
+        if (active >= 0) {
+            g_variant_builder_add(&props,"{sv}","toggle-type",g_variant_new_string("checkmark"));
+            g_variant_builder_add(&props,"{sv}","toggle-state",g_variant_new_int32(active));
+        }
+        return g_variant_builder_end(&props);
+    }
+};
+
+class Indicator final : public Tray {
+    App& app;
+    GDBusConnection* bus;
+    guint revision{}, watch{}, object{}, menu{};
+    bool connected{};
+    std::vector<Item> items;
+
+    void build() {
+        items.clear();
+        items.emplace_back();
+        auto insert = [&](int parent,string name,std::function<void()> run = {},int active = -1) {
+            int id = items.size();
+            items[parent].children.push_back(id);
+            items.push_back({std::move(name),std::move(run),active,{}});
+            return id;
+        };
+        auto job = [this](Client::Job j) { return [this,j] { app.submit(j); }; };
+        auto& s = app.state;
+        insert(0,status());
+        if (auto sub = s.settings.current()) insert(0,utf8(sub->name));
+        insert(0,"Open Clashy",[this] { app.open(); });
+        insert(0,s.running ? "Stop Clash" : "Start Clash",job(Client::toggle_core()));
+        insert(0,"System Proxy",[this] { app.toggle_proxy(); },s.proxy);
+        auto mode = insert(0,"Routing");
+        for (int i=0; i<3; ++i)
+            insert(mode,utf8(wstring(modes[i])),job(Client::set_mode(i)),i == (s.running ? s.mode : s.settings.options.mode));
+        if (!s.settings.subscriptions.empty()) {
+            auto list = insert(0,"Subscriptions");
+            for (auto const& sub : s.settings.subscriptions)
+                insert(list,utf8(sub.name),job(Client::activate(sub.id)),sub.id == s.settings.active);
+            insert(list,"Refresh All",job(Client::refresh_all()));
+        }
+        if (s.settings.preferences.tray_proxies) {
+            auto proxies = insert(0,"Proxies");
+            for (auto const& group : s.groups) {
+                if (!group.manual()) continue;
+                auto list = insert(proxies,utf8(group.name));
+                for (auto const& target : group.targets)
+                    insert(list,utf8(target),job(Client::select(group.name,target)),target == group.target);
+            }
+        }
+        insert(0,"Settings…",[this] { app.open(); app.preferences(); });
+        insert(0,"Quit Clashy",[this] { app.quit(); });
+    }
+
+    bool valid(int id) const { return id >= 0 && size_t(id) < items.size(); }
+    GVariant* layout(int id, int depth) const {
+        GVariantBuilder children;
+        g_variant_builder_init(&children,G_VARIANT_TYPE("av"));
+        if (depth != 0)
+            for (auto child : items[id].children)
+                g_variant_builder_add(&children,"v",layout(child,depth < 0 ? -1 : depth-1));
+        return g_variant_new("(i@a{sv}av)",id,items[id].properties(),&children);
+    }
+
+    void event(GVariant* args) {
+        int id{};
+        const char* action{};
+        g_variant_get_child(args,0,"i",&id);
+        g_variant_get_child(args,1,"&s",&action);
+        if (action == "clicked"sv && valid(id) && items[id].run) items[id].run();
+    }
+
+    GVariant* invoke(string_view method, GVariant* args) {
+        if (method == "Activate" || method == "SecondaryActivate" || method == "ContextMenu") app.open();
+        if (method == "GetLayout") {
+            int id{},depth{};
+            g_variant_get_child(args,0,"i",&id);
+            g_variant_get_child(args,1,"i",&depth);
+            if (!valid(id)) return nullptr;
+            return g_variant_new("(u@(ia{sv}av))",revision,layout(id,depth));
+        }
+        if (method == "AboutToShow") return g_variant_new("(b)",false);
+        if (method == "AboutToShowGroup") return g_variant_new("(aiai)",nullptr,nullptr);
+        if (method == "GetGroupProperties") {
+            GVariantIter* ids{};
+            g_variant_get_child(args,0,"ai",&ids);
+            GVariantBuilder result;
+            g_variant_builder_init(&result,G_VARIANT_TYPE("a(ia{sv})"));
+            auto add = [&](int i) {
+                if (valid(i)) g_variant_builder_add(&result,"(i@a{sv})",i,items[i].properties());
+            };
+            if (!g_variant_iter_n_children(ids)) for (size_t i=0; i<items.size(); ++i) add(i);
+            int id{};
+            while (g_variant_iter_next(ids,"i",&id)) add(id);
+            g_variant_iter_free(ids);
+            return g_variant_new("(a(ia{sv}))",&result);
+        }
+        if (method == "GetProperty") {
+            int id{};
+            const char* name{};
+            g_variant_get(args,"(i&s)",&id,&name);
+            if (!valid(id)) return nullptr;
+            auto props = g_variant_ref_sink(items[id].properties());
+            auto v = g_variant_lookup_value(props,name,nullptr);
+            g_variant_unref(props);
+            if (!v) return nullptr;
+            auto result = g_variant_new("(v)",v);
+            g_variant_unref(v);
+            return result;
+        }
+        if (method == "Event") event(args);
+        if (method == "EventGroup") {
+            GVariantIter* events{};
+            g_variant_get(args,"(a(isvu))",&events);
+            while (auto e = g_variant_iter_next_value(events)) { event(e); g_variant_unref(e); }
+            g_variant_iter_free(events);
+            return g_variant_new("(ai)",nullptr);
+        }
+        return g_variant_new("()");
+    }
+
+    string status() const {
+        if (app.state.proxy && !app.state.running) return "Proxy on with Clash stopped";
+        return !app.state.running ? "Clash stopped" : app.state.proxy ? "Running · Proxy on" : "Running · Proxy off";
+    }
+
+    GVariant* icon() const {
+        auto file = icon_resource(app.state.settings.preferences.icon);
+        Ref<GdkPixbuf> image(gdk_pixbuf_new_from_resource_at_scale(file.c_str(),32,32,false,nullptr));
+        GVariantBuilder images;
+        g_variant_builder_init(&images,G_VARIANT_TYPE("a(iiay)"));
+        if (image) {
+            std::array<guchar,32*32*4> bytes{};
+            for (int y=0; y<32; ++y) {
+                auto src = gdk_pixbuf_read_pixels(image.get()) + y*gdk_pixbuf_get_rowstride(image.get());
+                for (int x=0; x<32; ++x) {
+                    auto p = src + x*gdk_pixbuf_get_n_channels(image.get());
+                    auto dest = bytes.data() + 4*(y*32+x);
+                    dest[0] = gdk_pixbuf_get_has_alpha(image.get()) ? p[3] : 255;
+                    std::copy_n(p,3,dest+1);
+                }
+            }
+            g_variant_builder_add(&images,"(ii@ay)",32,32,
+                g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,bytes.data(),bytes.size(),1));
+        }
+        return g_variant_builder_end(&images);
+    }
+
+    GVariant* property(string_view interface, string_view key) const {
+        if (interface == menu_name) {
+            if (key == "Version") return g_variant_new_uint32(4);
+            if (key == "IconThemePath") return g_variant_new_strv(nullptr,0);
+            return g_variant_new_string(key == "Status" ? "normal" : "ltr");
+        }
+        if (key == "Id") return g_variant_new_string(app_id);
+        if (key == "Title") return g_variant_new_string("Clashy");
+        if (key == "Category") return g_variant_new_string("Communications");
+        if (key == "WindowId") return g_variant_new_uint32(0);
+        if (key == "Menu") return g_variant_new_object_path(menu_path);
+        if (key == "ItemIsMenu") return g_variant_new_boolean(false);
+        if (key == "ToolTip") return g_variant_new("(sa(iiay)ss)","",nullptr,"Clashy",status().c_str());
+        if (key == "Status") return g_variant_new_string(app.state.proxy && !app.state.running ? "NeedsAttention" : "Active");
+        if (key == "IconPixmap") return icon();
+        if (key == "OverlayIconName" && app.state.proxy)
+            return g_variant_new_string(app.state.running ? "emblem-ok-symbolic" : "dialog-warning-symbolic");
+        if (key.ends_with("Pixmap")) return g_variant_new_array(G_VARIANT_TYPE("(iiay)"),nullptr,0);
+        return g_variant_new_string("");
+    }
+
+public:
+    explicit Indicator(App& owner) : app(owner),bus(g_application_get_dbus_connection(G_APPLICATION(app.application))) {
+        static const GDBusInterfaceVTable methods{
+            .method_call = [](auto*,auto*,auto*,auto*,const char* method,GVariant* args,
+                              GDBusMethodInvocation* call,gpointer context) {
+                auto result = static_cast<Indicator*>(context)->invoke(method,args);
+                if (result) g_dbus_method_invocation_return_value(call,result);
+                else g_dbus_method_invocation_return_error(call,G_DBUS_ERROR,G_DBUS_ERROR_INVALID_ARGS,"Unknown menu item");
+            },
+            .get_property = [](auto*,auto*,auto*,const char* iface,const char* key,GError**,gpointer context) {
+                return static_cast<Indicator*>(context)->property(iface,key);
+            },
+            .set_property = nullptr, .padding = {}
+        };
+        auto xml = g_resources_lookup_data("/io/github/kya8/Clashy/tray.xml",G_RESOURCE_LOOKUP_FLAGS_NONE,nullptr);
+        auto node = g_dbus_node_info_new_for_xml(static_cast<const char*>(g_bytes_get_data(xml,nullptr)),nullptr);
+        g_bytes_unref(xml);
+        object = g_dbus_connection_register_object(bus,item_path,node->interfaces[0],&methods,this,nullptr,nullptr);
+        menu = g_dbus_connection_register_object(bus,menu_path,node->interfaces[1],&methods,this,nullptr,nullptr);
+        g_dbus_node_info_unref(node);
+        watch = g_bus_watch_name_on_connection(bus,watcher_name,G_BUS_NAME_WATCHER_FLAGS_NONE,
+            [](GDBusConnection* bus,auto*,auto*,gpointer data) {
+                auto& tray = *static_cast<Indicator*>(data);
+                tray.connected = true;
+                tray.refresh();
+                g_dbus_connection_call(bus,watcher_name,"/StatusNotifierWatcher",watcher_name,
+                    "RegisterStatusNotifierItem",g_variant_new("(s)",item_path),nullptr,
+                    G_DBUS_CALL_FLAGS_NONE,3000,nullptr,nullptr,nullptr);
+            },[](auto*,auto*,gpointer data) {
+                auto& tray = *static_cast<Indicator*>(data);
+                tray.connected = false;
+                tray.items.clear();
+            },this,nullptr);
+    }
+    ~Indicator() override {
+        if (connected)
+            g_dbus_connection_emit_signal(bus,nullptr,item_path,item_name,"NewStatus",
+                g_variant_new("(s)","Passive"),nullptr);
+        g_bus_unwatch_name(watch);
+        if (menu) g_dbus_connection_unregister_object(bus,menu);
+        if (object) g_dbus_connection_unregister_object(bus,object);
+    }
+    void refresh() override {
+        if (!connected) return;
+        build();
+        g_dbus_connection_emit_signal(bus,nullptr,menu_path,menu_name,"LayoutUpdated",
+            g_variant_new("(ui)",++revision,0),nullptr);
+        for (auto event : {"NewToolTip","NewIcon","NewOverlayIcon"})
+            g_dbus_connection_emit_signal(bus,nullptr,item_path,item_name,event,nullptr,nullptr);
+        g_dbus_connection_emit_signal(bus,nullptr,item_path,item_name,"NewStatus",
+            g_variant_new("(s)",app.state.proxy && !app.state.running ? "NeedsAttention" : "Active"),nullptr);
+    }
+};
+}
+
+std::unique_ptr<Tray> create_tray(App& app) { return std::make_unique<Indicator>(app); }
+}

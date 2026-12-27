@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/kya8/Clashy">
+    <file>tray.xml</file>
+    <file>window.ui</file>
+    <file>style.css</file>
+    <file alias="icons/128x128/apps/io.github.kya8.Clashy.png">AppIcon.appiconset/AppIcon-128.png</file>
+    <file alias="icons/512x512/apps/clashy-crest.png">Crest.imageset/Crest.png</file>
+    <file alias="icons/512x512/apps/clashy-summit.png">Summit.imageset/Summit.png</file>
+    <file alias="icons/512x512/apps/clashy-tidepool.png">Tidepool.imageset/Tidepool.png</file>
+    <file alias="icons/64x64/apps/io.github.kya8.Clashy.png">AppIcon.appiconset/AppIcon-64.png</file>
+  </gresource>
+</gresources>
