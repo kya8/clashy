@@ -10,9 +10,9 @@ Clashy is a native Clash client for macOS 27+, Windows 11, and GNU/Linux.
 ## Features
 
 - A lightweight, focused app with no bloat whatsoever. The release bundle
-  (without a core) is only __~6 MB__ unpacked.
-- Native interfaces built with SwiftUI on macOS, WinUI 3 on Windows, and GTK 4
-  plus Libadwaita on Linux.
+  (macOS and Windows, without a core) is only __~6 MB__ unpacked.
+- Native & polished interfaces built with SwiftUI on macOS, WinUI 3 on Windows,
+  and GTK 4 + Libadwaita on Linux.
   Light/dark mode and alternative app icons are available. View and manage your
   subscriptions, connections, and proxies at a glance.
 - Set and restore system proxy settings automatically, with an opt-in helper
@@ -42,14 +42,14 @@ Extract the ZIP and move __Clashy.app__ into __Applications__.
 
 ## Windows (x64 or ARM64)
 
-Run the MSI for your architecture. It installs a core by default.
-The portable ZIP includes a core and requires the Windows App Runtime
-and Visual C++ runtime. Both packages are unsigned.
+Run the MSI installer for your architecture. It installs a core by default.
+The portable ZIP includes a core and requires the Windows App Runtime and
+Visual C++ runtime.
 
 ## Linux (AMD64 or ARM64)
 
-The release tarball bundles a core and all dependencies, and should work on
-any Linux desktop system with recent glibc.
+The release tarball bundles a core and all dependencies, so it should work on
+any Linux desktop system with recent __glibc__.
 Extract it to a stable location, run `integrate.sh` to setup desktop
 integration, and it should appear in your application launcher.
 
@@ -64,10 +64,9 @@ integration, and it should appear in your application launcher.
 
 1. If no core is bundled, click **Choose Binary…** in **Overview** and
    select a Clash core executable for your system.
-2. Add a subscription in **Subscriptions** using a URL or local YAML file.
+2. Add a subscription in **Subscriptions** using a URL or local config file.
 3. Return to **Overview** and click **Start Clash**.
-4. Click **Proxy Off** in the toolbar to enable the system proxy.
-   Click **Proxy On** to restore your previous settings.
+4. Click **Proxy On/Off** in the toolbar to toggle the system proxy.
 
 macOS may ask you to authorize proxy changes. The
 [optional proxy helper](doc/usage.md#optional-privileged-proxy-helper)
