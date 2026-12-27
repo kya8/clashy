@@ -3,64 +3,19 @@ name: Release
 on:
   push:
     branches: [release]
-    tags: ['v[0-9]+.[0-9]+.[0-9]+**']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Annotated version tag on the release tip
-        type: string
-        required: true
-      tag_sha:
-        description: Git object ID of the annotated tag
-        type: string
-        required: true
 
-# A branch push and its tag dispatch can target the same commit. Let the
-# second run recheck for an existing release before building packages.
+permissions:
+  contents: read
+
 concurrency:
-  group: release-${{ github.ref_type }}-${{ github.sha }}
+  group: release-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
-  # Only the release branch can access the signing environment.
-  dispatch:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Start a release for an annotated tag at the branch tip
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git_api="repos/$GITHUB_REPOSITORY/git"
-          encoded_tag=$(jq -rn --arg tag "$GITHUB_REF_NAME" '$tag | @uri')
-          tag_sha=$(gh api "$git_api/ref/tags/$encoded_tag" \
-            --jq '.object | select(.type == "tag") | .sha')
-          if [[ -z "$tag_sha" ]]; then
-            echo "The pushed tag is lightweight. Skipping release."
-            exit 0
-          fi
-
-          target=$(gh api "$git_api/tags/$tag_sha" --jq '.object.sha')
-          tip=$(gh api "$git_api/ref/heads/release" --jq '.object.sha')
-          if [[ "$target" != "$tip" ||
-                ( "$GITHUB_SHA" != "$target" && "$GITHUB_SHA" != "$tag_sha" ) ]]; then
-            echo "The tag moved or does not point to the release tip. Skipping release."
-            exit 0
-          fi
-
-          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release \
-            -f tag="$GITHUB_REF_NAME" -f tag_sha="$tag_sha"
-
-  # Check public release eligibility before allocating the Windows runners.
-  # The protected job checks again with access to drafts before signing.
   candidate:
     if: github.ref == 'refs/heads/release' && !github.event.deleted
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     outputs:
       tag: ${{ steps.check.outputs.tag }}
       tag_sha: ${{ steps.check.outputs.tag_sha }}
@@ -75,8 +30,6 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_TAG: ${{ inputs.tag }}
-          EXPECTED_TAG_SHA: ${{ inputs.tag_sha }}
         run: |
           tag=$(.github/scripts/release-tag.sh)
           if [[ -n "$tag" ]]; then
@@ -88,8 +41,6 @@ jobs:
   windows:
     needs: candidate
     if: needs.candidate.outputs.tag != ''
-    permissions:
-      contents: read
     uses: ./.github/workflows/windows.yml
     with:
       tag: ${{ needs.candidate.outputs.tag }}
@@ -97,8 +48,6 @@ jobs:
   linux:
     needs: candidate
     if: needs.candidate.outputs.tag != ''
-    permissions:
-      contents: read
     uses: ./.github/workflows/linux.yml
 
   release:
