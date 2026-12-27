@@ -56,8 +56,8 @@ inline constexpr std::array sections{L"Home"sv, L"Proxies"sv, L"Subscriptions"sv
     L"Overwrites"sv, L"Clash"sv, L"Rules"sv, L"Connections"sv, L"Logs"sv};
 
 struct Preferences {
-    bool show_tray = true, hide_taskbar = true, enable_proxy{}, direct_fetch{};
-    bool restore_proxy = true;
+    bool show_tray = true, tray_proxies{}, hide_taskbar = true;
+    bool enable_proxy{}, direct_fetch{}, restore_proxy = true;
     int icon{};
     bool cards{};
     double group_width = 0.4;

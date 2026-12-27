@@ -304,6 +304,21 @@ void emit(string& out, Node const& n, bool json, int depth = 0) {
 }
 }
 
+ListenerPorts listener_ports(std::string const& yaml) {
+    auto root = Reader{}.parse(yaml);
+    auto& fields = root.map();
+    auto port = [&](char const* key) {
+        auto it = fields.find(key);
+        if (it == fields.end()) return 0;
+        auto& text = it->second.scalar();
+        int value{};
+        auto end = text.data() + text.size();
+        auto result = std::from_chars(text.data(), end, value);
+        return result.ec == std::errc{} && result.ptr == end ? value : 0;
+    };
+    return {port("port"), port("socks-port"), port("mixed-port")};
+}
+
 void validate_yaml(std::string const& yaml) {
     Reader{}.parse(yaml);
 }
