@@ -13,7 +13,9 @@ build="$out/app"
 export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
 
 linux/packaging/core.sh "$arch"
-linux/packaging/runtime.sh "$prefix"
+if [[ ${CLASHY_RUNTIME_CACHED:-false} != true ]]; then
+  linux/packaging/runtime.sh "$prefix"
+fi
 export PATH="$prefix/bin:$PATH"
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
 revision=$(git describe --always --dirty --match 'v[0-9]*.[0-9]*.[0-9]*')

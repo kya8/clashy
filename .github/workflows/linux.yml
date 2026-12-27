@@ -30,12 +30,24 @@ jobs:
       - name: Install build dependencies
         run: linux/packaging/jammy.sh
 
+      - name: Cache the installed Wayland runtime
+        id: runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/linux/${{ matrix.arch }}/runtime/*
+            !build/linux/${{ matrix.arch }}/runtime/src
+            !build/linux/${{ matrix.arch }}/runtime/distfiles
+          key: runtime-ubuntu-22.04-${{ matrix.arch }}-${{ hashFiles('linux/packaging/sources', 'linux/packaging/runtime.sh', 'linux/packaging/jammy.sh') }}
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: third_party/mihomo/go.sum
 
       - name: Build, audit and package the Wayland app
+        env:
+          CLASHY_RUNTIME_CACHED: ${{ steps.runtime.outputs.cache-hit }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory "$GITHUB_WORKSPACE/third_party/mihomo"
