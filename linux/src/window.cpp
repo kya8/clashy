@@ -246,7 +246,7 @@ void App::refresh(bool navigation) {
     auto core = widget("core");
     gtk_button_set_label(GTK_BUTTON(core),state.running ? "Stop Clash" : "Start Clash");
     gtk_widget_set_sensitive(core,!busy && (state.running || (settings.current() && state.binary_available)));
-    int mode = state.running ? state.mode : settings.options.mode;
+    int mode = state.displayed_mode();
     for (int i = 0; i < 3; ++i) {
         auto control = widget(utf8(wstring(modes[i])).c_str());
         gtk_widget_set_sensitive(control,!busy);

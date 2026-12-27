@@ -94,25 +94,31 @@ WorkspaceView::WorkspaceView(MainWindow& window)
     SocksEnabled().Click(listen([this](auto&&, auto&&) { Socks().IsEnabled(SocksEnabled().IsChecked().Value()); }));
     RevertOptions().Click(listen([this](auto&&, auto&&) { show_options(); }));
     ApplyOptions().Click(listen([this](auto&&, auto&&) {
-        clashy::Options next;
-        next.executable = Binary().Text();
-        auto number = [](TextBox const& box) {
-            if (!box.IsEnabled()) return std::string("0");
+        auto port = [](TextBox const& box) -> std::optional<uint16_t> {
+            if (!box.IsEnabled()) return 0;
             auto value = to_string(box.Text());
             value.erase(0, value.find_first_not_of(" \t"));
             value.erase(value.find_last_not_of(" \t") + 1);
-            return value;
+            return clashy::parse_port(value);
         };
-        next.mixed = number(Mixed());
-        next.http = number(HttpPort());
-        next.socks = number(Socks());
-        next.mode = Routing().SelectedIndex() - 1;
-        next.ipv6 = Ipv6().SelectedIndex();
-        next.lan = AllowLan().SelectedIndex();
-        next.tcp = Tcp().SelectedIndex();
-        for (auto const& value : clashy::network_list(LanRanges().Text())) next.allowed.push_back(to_string(value));
-        if (Level().SelectedIndex() > 0) next.log_level = to_string(unbox_value<hstring>(Level().SelectedItem()));
-        owner.submit(Client::configure(std::move(next)));
+        try {
+            clashy::Options next;
+            next.executable = Binary().Text();
+            next.mixed = port(Mixed());
+            next.http = port(HttpPort());
+            next.socks = port(Socks());
+            next.mode = clashy::routing_mode(Routing().SelectedIndex() - 1);
+            next.ipv6 = clashy::flag_value(Ipv6().SelectedIndex());
+            next.lan = clashy::flag_value(AllowLan().SelectedIndex());
+            next.tcp = clashy::flag_value(Tcp().SelectedIndex());
+            for (auto const& value : clashy::network_list(LanRanges().Text())) next.add_allowed(to_string(value));
+            if (Level().SelectedIndex() > 0)
+                next.log_level = clashy::parse_log_level(to_string(unbox_value<hstring>(Level().SelectedItem())));
+            owner.submit(Client::configure(std::move(next)));
+        } catch (std::exception const& error) {
+            owner.error = to_hstring(error.what());
+            update_busy();
+        }
     }));
     setup_text();
     setup_profiles();
@@ -258,28 +264,29 @@ void WorkspaceView::show_options() {
                        o.executable.empty() ? L"Using the bundled Clash core." : o.executable);
     Binary().PlaceholderText(state.bundled_core_available ? L"Bundled Clash core" : L"Path to a Clash core executable");
     UseBundled().IsEnabled(state.bundled_core_available);
-    Tcp().SelectedIndex(o.tcp);
+    Tcp().SelectedIndex(clashy::flag_index(o.tcp));
     wstring ranges;
-    for (auto const& cidr : o.allowed) {
+    for (auto const& cidr : o.allowed_ranges()) {
         if (!ranges.empty()) ranges += L"\r";
         ranges += to_hstring(cidr);
     }
     LanRanges().Text(ranges);
     Binary().Text(o.executable);
-    Mixed().Text(to_hstring(o.mixed));
-    auto port = [](TextBox const& box, CheckBox const& enabled, std::string const& value) {
-        enabled.IsChecked(value != "0");
-        box.IsEnabled(value != "0");
-        box.Text(value == "0" ? L"" : to_hstring(value));
+    Mixed().Text(to_hstring(clashy::port_text(o.mixed)));
+    auto port = [](TextBox const& box, CheckBox const& enabled, std::optional<uint16_t> value) {
+        enabled.IsChecked(value != 0);
+        box.IsEnabled(value != 0);
+        box.Text(value == 0 ? L"" : to_hstring(clashy::port_text(value)));
     };
     port(HttpPort(), HttpEnabled(), o.http);
     port(Socks(), SocksEnabled(), o.socks);
-    Routing().SelectedIndex(o.mode + 1);
-    AllowLan().SelectedIndex(o.lan);
-    Ipv6().SelectedIndex(o.ipv6);
+    Routing().SelectedIndex(clashy::mode_index(o.mode) + 1);
+    AllowLan().SelectedIndex(clashy::flag_index(o.lan));
+    Ipv6().SelectedIndex(clashy::flag_index(o.ipv6));
     Level().SelectedIndex(0);
+    auto level = to_hstring(clashy::log_level_key(o.log_level));
     for (uint32_t i = 1; i < Level().Items().Size(); ++i)
-        if (unbox_value<hstring>(Level().Items().GetAt(i)) == to_hstring(o.log_level)) Level().SelectedIndex(i);
+        if (unbox_value<hstring>(Level().Items().GetAt(i)) == level) Level().SelectedIndex(i);
 }
 
 void WorkspaceView::update_theme() {
@@ -338,7 +345,7 @@ void WorkspaceView::update_status(bool completed, bool failed) {
     update_preferences();
     if (completed && !owner.pending && saving) finish_save(failed);
     if (Nav().SelectedItem() == Overwrites()) show_overwrites();
-    auto mode = state.running ? state.mode : state.settings.options.mode;
+    auto mode = state.displayed_mode();
     Mode().SelectedItem(Mode().Items().GetAt(mode < 0 ? 0 : mode));
     if (completed && Nav().SelectedItem() == Clash() && owner.error.empty()) show_options();
     Phase().Text(!state.transition.empty() ? state.transition :

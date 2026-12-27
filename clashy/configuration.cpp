@@ -381,9 +381,9 @@ void validate_yaml(std::string_view yaml) {
     Reader{}.parse(yaml, Document::subscription);
 }
 
-std::string setting_mode(std::string_view yaml, std::string_view mode) {
+std::string setting_mode(std::string_view yaml, RoutingMode mode) {
     auto root = Reader{}.parse(yaml);
-    root.map()["mode"] = Node{Scalar{string(mode), false, {}}};
+    root.map()["mode"] = Node{Scalar{string(mode_keys.at(static_cast<size_t>(mode))), false, {}}};
     return serialize(root, Format::yaml);
 }
 
@@ -409,37 +409,36 @@ string compile(std::string_view yaml, Document kind, ConfigOptions const& option
     auto& fields = root.map();
     auto plain = [](string s) { return Node{Scalar{std::move(s), true, {}}}; };
     auto text = [](std::string_view s) { return Node{Scalar{string(s), false, {}}}; };
-    std::set<unsigned> ports;
-    auto listener = [&](string key, std::string_view s) {
-        if (s.empty()) return;
-        unsigned n{};
-        auto result = std::from_chars(s.data(), s.data() + s.size(), n);
-        if (result.ec != std::errc{} || result.ptr != s.data() + s.size() || n > 65535)
-            throw runtime_error("Enter a port between 0 and 65535 or leave it blank.");
-        if (n && !ports.insert(n).second)
+    std::set<uint16_t> ports;
+    auto listener = [&](string key, std::optional<uint16_t> number) {
+        if (!number) return;
+        if (*number && !ports.insert(*number).second)
             throw runtime_error("Use a different port for each proxy listener.");
-        if (n == 0 && key != "mixed-port") fields.erase(key);
-        else fields[std::move(key)] = plain(std::to_string(n));
+        if (*number == 0 && key != "mixed-port") fields.erase(key);
+        else fields[std::move(key)] = plain(std::to_string(*number));
     };
     listener("mixed-port", options.mixed);
     listener("port", options.http);
     listener("socks-port", options.socks);
-    if (options.http.empty() && options.socks.empty() && !fields.contains("mixed-port") &&
+    if (!options.http && !options.socks && !fields.contains("mixed-port") &&
         !fields.contains("port") && !fields.contains("socks-port"))
         fields["mixed-port"] = plain("7890");
-    if (options.mode >= 0) fields["mode"] = text(mode_keys.at(options.mode));
-    if (!options.log_level.empty()) fields["log-level"] = text(options.log_level);
-    if (options.lan) fields["allow-lan"] = plain(options.lan == 1 ? "true" : "false");
-    if (options.explicit_allowed || !options.allowed.empty()) {
+    if (options.mode) fields["mode"] = text(mode_keys.at(static_cast<size_t>(*options.mode)));
+    if (options.log_level) fields["log-level"] = text(log_level_keys.at(static_cast<size_t>(*options.log_level)));
+    auto flag = [&](string key, std::optional<bool> value) {
+        if (value) fields[std::move(key)] = plain(*value ? "true" : "false");
+    };
+    flag("allow-lan", options.lan);
+    flag("tcp-concurrent", options.tcp);
+    flag("ipv6", options.ipv6);
+    if (options.allowed) {
         Node::List ranges;
-        for (auto const& cidr : options.allowed) {
+        for (auto const& cidr : *options.allowed) {
             static_cast<void>(Prefix{cidr});
             ranges.push_back(text(cidr));
         }
         fields["lan-allowed-ips"] = Node{std::move(ranges)};
     }
-    if (options.tcp) fields["tcp-concurrent"] = plain(options.tcp == 1 ? "true" : "false");
-    if (options.ipv6) fields["ipv6"] = plain(options.ipv6 == 1 ? "true" : "false");
 
     // Apply these last so neither subscriptions nor overlays can expose the controller.
     fields["external-controller"] = text(std::format("127.0.0.1:{}", port));
@@ -488,7 +487,7 @@ std::string subscription_configuration(std::string_view yaml, ConfigOptions cons
 ConfigChange ConfigOptions::change_from(ConfigOptions const& previous) const {
     if (*this == previous) return ConfigChange::unchanged;
     // Removing a mode override needs the original profile, not just a PATCH.
-    if (mode >= 0 && mode != previous.mode) {
+    if (mode && mode != previous.mode) {
         auto patched = previous;
         patched.mode = mode;
         if (*this == patched) return ConfigChange::mode;

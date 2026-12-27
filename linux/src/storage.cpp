@@ -149,9 +149,11 @@ void write_settings(fs::path const& file, Settings const& settings) {
     auto const& o = settings.options;
     Json root{
         {"active", utf8(settings.active)}, {"resume", settings.resume}, {"keepProxy", settings.keep_proxy},
-        {"core", {{"binary", utf8(o.executable)}, {"mixed", o.mixed}, {"http", o.http}, {"socks", o.socks},
-                  {"level", o.log_level}, {"mode", o.mode}, {"lan", o.lan}, {"ipv6", o.ipv6},
-                  {"tcp", o.tcp}, {"allowed", o.allowed}}},
+        {"core", {{"binary", utf8(o.executable)}, {"mixed", port_text(o.mixed)},
+                  {"http", port_text(o.http)}, {"socks", port_text(o.socks)},
+                  {"level", log_level_key(o.log_level)}, {"mode", mode_index(o.mode)},
+                  {"lan", flag_index(o.lan)}, {"ipv6", flag_index(o.ipv6)},
+                  {"tcp", flag_index(o.tcp)}, {"allowed", o.allowed_ranges()}}},
         {"preferences", {{"tray", p.show_tray}, {"trayProxies", p.tray_proxies},
             {"enableProxy", p.enable_proxy}, {"direct", p.direct_fetch},
             {"restore", p.restore_proxy}, {"closeToTray", p.close_to_tray}, {"theme", p.theme},
@@ -184,15 +186,16 @@ Settings read_settings(fs::path const& file) {
     auto const& c = root.at("core");
     auto& o = settings.options;
     o.executable = field(c,"binary");
-    c.at("mixed").get_to(o.mixed);
-    c.at("http").get_to(o.http);
-    c.at("socks").get_to(o.socks);
-    c.at("level").get_to(o.log_level);
-    o.mode = c.at("mode");
-    o.lan = c.at("lan");
-    o.ipv6 = c.at("ipv6");
-    o.tcp = c.at("tcp");
-    c.at("allowed").get_to(o.allowed);
+    o.mixed = parse_port(c.at("mixed").get_ref<string const&>());
+    o.http = parse_port(c.at("http").get_ref<string const&>());
+    o.socks = parse_port(c.at("socks").get_ref<string const&>());
+    o.log_level = parse_log_level(c.at("level").get_ref<string const&>());
+    o.mode = routing_mode(c.at("mode"));
+    o.lan = flag_value(c.at("lan"));
+    o.ipv6 = flag_value(c.at("ipv6"));
+    o.tcp = flag_value(c.at("tcp"));
+    auto allowed = c.at("allowed").get<std::vector<string>>();
+    if (!allowed.empty()) o.allowed = std::move(allowed);
     auto const& prefs = root.at("preferences");
     auto& p = settings.preferences;
     p.show_tray = prefs.at("tray");
@@ -209,7 +212,7 @@ Settings read_settings(fs::path const& file) {
     read_strings(p.sidebar, prefs.at("sidebar"));
     read_strings(p.hidden, prefs.at("hidden"));
     if (p.sidebar.size() != sections.size() || !std::ranges::is_permutation(p.sidebar, sections) ||
-        p.theme < 0 || p.theme > 2 || o.mode < -1 || o.mode > 2)
+        p.theme < 0 || p.theme > 2)
         throw runtime_error("Invalid workspace settings.");
     for (auto const& item : root.at("overwrites")) {
         settings.save_overwrite({field(item,"id"), item.at("name"), item.at("priority"), item.at("global"),

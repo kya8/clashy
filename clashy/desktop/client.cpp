@@ -622,7 +622,7 @@ Client::Job Client::toggle_proxy() {
 Client::Job Client::set_mode(int index) {
     return [index](Worker& w) {
         auto next = w.state.settings;
-        next.options.mode = index;
+        next.options.mode = routing_mode(index);
         auto previous = w.state.mode;
         if (!w.state.running) return w.apply(std::move(next), true);
         try {
@@ -799,7 +799,7 @@ Client::Job Client::configure(Options options) {
         auto const& current = w.state.settings.options;
         auto change = options.change_from(current);
         if (change == ConfigChange::mode && options.executable == current.executable)
-            return set_mode(options.mode)(w);
+            return set_mode(mode_index(options.mode))(w);
         auto next = w.state.settings;
         next.options = options;
         w.apply(std::move(next), change != ConfigChange::unchanged);

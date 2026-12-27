@@ -6,12 +6,28 @@ enum RoutingMode: String, CaseIterable, Codable, Identifiable, Sendable {
     case rule, global, direct
     var id: Self { self }
     var title: String { rawValue.capitalized }
+    fileprivate var shared: clashy.RoutingMode {
+        switch self {
+        case .rule: .rule
+        case .global: .global
+        case .direct: .direct
+        }
+    }
 }
 
 enum LogLevel: String, CaseIterable, Codable, Identifiable {
     case debug, info, warning, error, silent
     var id: Self { self }
     var title: String { rawValue.capitalized }
+    fileprivate var shared: clashy.LogLevel {
+        switch self {
+        case .debug: .debug
+        case .info: .info
+        case .warning: .warning
+        case .error: .error
+        case .silent: .silent
+        }
+    }
 }
 
 struct CoreOverrides: Codable, Equatable {
@@ -27,7 +43,12 @@ struct CoreOverrides: Codable, Equatable {
     var ipv6: Bool?
     var tcp_concurrent: Bool?
 
-    func validate() throws {
+    func change(from previous: CoreOverrides) -> clashy.ConfigChange {
+        guard let current = try? shared_options(), let prior = try? previous.shared_options() else { return .reload }
+        return current.change_from(prior)
+    }
+
+    fileprivate func shared_options() throws -> clashy.ConfigOptions {
         if let invalid = lan_allowed_ips?.first(where: { IPPrefix($0) == nil }) {
             throw ClashyError("“\(invalid)” is not a valid IPv4 or IPv6 CIDR range.")
         }
@@ -39,6 +60,19 @@ struct CoreOverrides: Codable, Equatable {
         guard Set(listeners).count == listeners.count else {
             throw ClashyError("Use a different port for each proxy listener.")
         }
+        var value = clashy.ConfigOptions()
+        if let mode { value.mode = .init(mode.shared) }
+        if let log_level { value.log_level = .init(log_level.shared) }
+        if let mixed_port { value.mixed = .init(UInt16(mixed_port)) }
+        if let http_port { value.http = .init(UInt16(http_port)) }
+        if let socks_port { value.socks = .init(UInt16(socks_port)) }
+        if let allow_lan { value.lan = .init(allow_lan) }
+        if let ipv6 { value.ipv6 = .init(ipv6) }
+        if let tcp_concurrent { value.tcp = .init(tcp_concurrent) }
+        if let lan_allowed_ips {
+            value.allowed = .init(.init(lan_allowed_ips.map { std.string($0) }))
+        }
+        return value
     }
 }
 
@@ -53,30 +87,6 @@ struct ConfigRequest: Codable {
 extension String {
     func withView<T>(_ body: (std.string_view) throws -> T) rethrows -> T {
         try withCString { try body(std.string_view($0, $0.advanced(by: utf8.count))) }
-    }
-}
-
-extension CoreOverrides {
-    func change(from previous: CoreOverrides) -> clashy.ConfigChange {
-        shared_options.change_from(previous.shared_options)
-    }
-
-    fileprivate var shared_options: clashy.ConfigOptions {
-        func flag(_ value: Bool?) -> CInt { value.map { $0 ? 1 : 2 } ?? 0 }
-        var value = clashy.ConfigOptions()
-        if let mode, let index = RoutingMode.allCases.firstIndex(of: mode) { value.mode = CInt(index) }
-        if let log_level { value.log_level = std.string(log_level.rawValue) }
-        if let mixed_port { value.mixed = std.string(String(mixed_port)) }
-        if let http_port { value.http = std.string(String(http_port)) }
-        if let socks_port { value.socks = std.string(String(socks_port)) }
-        value.lan = flag(allow_lan)
-        value.ipv6 = flag(ipv6)
-        value.tcp = flag(tcp_concurrent)
-        if let lan_allowed_ips {
-            value.explicit_allowed = true
-            for range in lan_allowed_ips { value.allowed.push_back(std.string(range)) }
-        }
-        return value
     }
 }
 
@@ -117,7 +127,7 @@ enum Configuration {
     }
 
     static func compile(_ request: ConfigRequest) throws -> String {
-        try request.overrides.validate()
+        let options = try request.overrides.shared_options()
         var steps = clashy.Overwrites()
         steps.reserve(request.overwrites.count)
         for item in request.overwrites where !item.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -125,7 +135,7 @@ enum Configuration {
         }
         return try request.upstream.withView { yaml in
             try request.secret.withView { secret in
-                try clashy.compile_configuration(yaml, request.overrides.shared_options, steps,
+                try clashy.compile_configuration(yaml, options, steps,
                                                  request.controller_port, secret).get()
             }
         }
@@ -133,8 +143,6 @@ enum Configuration {
 
     // Patch the running configuration without re-evaluating JavaScript.
     @concurrent static func setting_mode(_ mode: RoutingMode, in yaml: String) async throws -> String {
-        try yaml.withView { yaml in
-            try mode.rawValue.withView { try clashy.checked_mode(yaml, $0).get() }
-        }
+        try yaml.withView { try clashy.checked_mode($0, mode.shared).get() }
     }
 }

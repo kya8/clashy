@@ -316,11 +316,11 @@ void Core::status(State& state, Options const& options) {
     if (host && host->starts_with(L"127.") && !Prefix("127.0.0.0/8").contains(utf8(*host))) host.reset();
     state.proxy_error = host ? L"" : L"Use a loopback address or wildcard for the local proxy.";
     state.host = std::move(host).value_or(L"127.0.0.1");
-    auto listener = [&](char const* name, string const& setting) {
+    auto listener = [&](char const* name, std::optional<uint16_t> setting) {
         int port = json.value(name,0);
-        if (!setting.empty() && (std::stoi(setting) != port ||
+        if (setting && (*setting != port ||
             (port && state.proxy_error.empty() && !owns_listener(port,state.host))))
-            throw runtime_error("Clash could not apply " + string(name) + " " + setting + ".");
+            throw runtime_error("Clash could not apply " + string(name) + " " + port_text(setting) + ".");
         return port;
     };
     ProxyPorts ports{listener("mixed-port", options.mixed), listener("port", options.http),

@@ -11,7 +11,7 @@ struct ListenerRelease {
 ListenerRelease listeners_to_release(std::string_view yaml, int mixed, int socks);
 
 void validate_yaml(std::string_view yaml);
-std::string setting_mode(std::string_view yaml, std::string_view mode);
+std::string setting_mode(std::string_view yaml, RoutingMode mode);
 
 // The isolated compiler receives only the active overwrites, in execution order.
 std::string configuration(std::string_view yaml, ConfigOptions const& options,

@@ -63,7 +63,7 @@ class Indicator final : public Tray {
         insert(0,"System Proxy",[this] { app.toggle_proxy(); },s.proxy);
         auto mode = insert(0,"Routing");
         for (int i=0; i<3; ++i)
-            insert(mode,utf8(wstring(modes[i])),job(Client::set_mode(i)),i == (s.running ? s.mode : s.settings.options.mode));
+            insert(mode,utf8(wstring(modes[i])),job(Client::set_mode(i)),i == s.displayed_mode());
         if (!s.settings.subscriptions.empty()) {
             auto list = insert(0,"Subscriptions");
             for (auto const& sub : s.settings.subscriptions)

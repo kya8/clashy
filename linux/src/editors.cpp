@@ -249,19 +249,19 @@ void App::render_options() {
     add(list,controls);
     if (!state.binary_available) add(list,label("The selected executable is missing or cannot run.","error"));
     add(list,core_toggle = button("Start Clash",[this] { submit(Client::toggle_core()); }));
-    auto option = [&](string const& name, int setting) {
-        return field(list,name,choice({"From configuration","On","Off"},setting));
+    auto option = [&](string const& name, std::optional<bool> setting) {
+        return field(list,name,choice({"From configuration","On","Off"},flag_index(setting)));
     };
     list = group(core_form,"Overrides");
-    auto mode = field(list,"Routing mode",choice({"From configuration","Rule","Global","Direct"},o.mode+1));
-    constexpr std::array levels{"","silent","error","warning","info","debug"};
+    auto mode = field(list,"Routing mode",choice({"From configuration","Rule","Global","Direct"},mode_index(o.mode)+1));
+    constexpr std::array levels{""sv,"silent"sv,"error"sv,"warning"sv,"info"sv,"debug"sv};
     auto level = field(list,"Log level",choice({"From configuration","Silent","Error","Warning","Info","Debug"},
-        std::ranges::find(levels,o.log_level)-levels.begin()));
+        std::ranges::find(levels,log_level_key(o.log_level))-levels.begin()));
     auto ipv6 = option("IPv6",o.ipv6);
     auto tcp = option("TCP concurrent",o.tcp);
     list = group(core_form,"Local listeners");
-    auto port = [&](const char* title, string const& initial) {
-        return field(list,title,entry(initial,"From configuration"));
+    auto port = [&](const char* title, std::optional<uint16_t> initial) {
+        return field(list,title,entry(port_text(initial),"From configuration"));
     };
     auto mixed = port("Mixed port",o.mixed);
     auto http = port("HTTP port",o.http);
@@ -269,7 +269,7 @@ void App::render_options() {
     add(list,label("Leave blank to inherit a port or enter 0 to disable it.","dim-label"));
     auto lan = option("Allow LAN",o.lan);
     string ranges;
-    for (auto& cidr : o.allowed) ranges += (ranges.empty() ? "" : "; ") + cidr;
+    for (auto const& cidr : o.allowed_ranges()) ranges += (ranges.empty() ? "" : "; ") + cidr;
     auto allowed = field(list,"Allowed networks",entry(ranges,"CIDRs separated by semicolons"));
     auto actions = row();
     gtk_widget_set_halign(actions,GTK_ALIGN_END);
@@ -278,15 +278,15 @@ void App::render_options() {
         try {
             Options next;
             next.executable = wide(value(path));
-            next.mode = index(mode)-1;
-            next.mixed = value(mixed);
-            next.http = value(http);
-            next.socks = value(socks);
-            next.log_level = levels.at(index(level));
-            next.ipv6 = index(ipv6);
-            next.tcp = index(tcp);
-            next.lan = index(lan);
-            for (auto& network : network_list(wide(value(allowed)))) next.allowed.push_back(utf8(network));
+            next.mode = routing_mode(index(mode)-1);
+            next.mixed = parse_port(value(mixed));
+            next.http = parse_port(value(http));
+            next.socks = parse_port(value(socks));
+            next.log_level = parse_log_level(levels.at(index(level)));
+            next.ipv6 = flag_value(index(ipv6));
+            next.tcp = flag_value(index(tcp));
+            next.lan = flag_value(index(lan));
+            for (auto& network : network_list(wide(value(allowed)))) next.add_allowed(utf8(network));
             submit(Client::configure(std::move(next)),[this] {
                 adw_toast_overlay_add_toast(ADW_TOAST_OVERLAY(widget("toasts")),adw_toast_new("Applied core settings"));
             });

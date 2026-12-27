@@ -16,7 +16,10 @@ using std::wstring;
 using std::wstring_view;
 using namespace std::literals::string_view_literals;
 inline constexpr std::array mode_keys{"rule"sv, "global"sv, "direct"sv};
+inline constexpr std::array log_level_keys{"debug"sv, "info"sv, "warning"sv, "error"sv, "silent"sv};
 
+enum class RoutingMode { rule, global, direct };
+enum class LogLevel { debug, info, warning, error, silent };
 enum class OverwriteMode { yaml, javascript };
 
 struct Overwrite {
@@ -32,11 +35,12 @@ struct Overwrite {
 enum class ConfigChange { unchanged, mode, reload };
 
 struct ConfigOptions {
-    std::string mixed, http, socks, log_level;
-    int mode = -1;
-    int lan{}, ipv6{}, tcp{};
-    std::vector<std::string> allowed;
-    bool explicit_allowed{};
+    // Missing values inherit. Zero disables a port and an empty allowlist denies all.
+    std::optional<uint16_t> mixed, http, socks;
+    std::optional<RoutingMode> mode;
+    std::optional<LogLevel> log_level;
+    std::optional<bool> lan, ipv6, tcp;
+    std::optional<std::vector<std::string>> allowed;
     bool operator==(ConfigOptions const&) const = default;
     ConfigChange change_from(ConfigOptions const& previous) const;
 };

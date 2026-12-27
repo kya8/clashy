@@ -15,6 +15,36 @@ uint64_t parse_priority(std::string_view text) {
     return number;
 }
 
+std::optional<uint16_t> parse_port(std::string_view text) {
+    if (text.empty()) return std::nullopt;
+    uint16_t port{};
+    auto end = text.data() + text.size();
+    auto result = std::from_chars(text.data(), end, port);
+    if (result.ec != std::errc{} || result.ptr != end)
+        throw std::runtime_error("Enter a port between 0 and 65535 or leave it blank.");
+    return port;
+}
+
+std::optional<LogLevel> parse_log_level(std::string_view text) {
+    if (text.empty()) return std::nullopt;
+    auto it = std::ranges::find(log_level_keys, text);
+    if (it == log_level_keys.end()) throw std::runtime_error("Invalid log level.");
+    return static_cast<LogLevel>(it - log_level_keys.begin());
+}
+
+std::optional<RoutingMode> routing_mode(int index) {
+    if (index == -1) return std::nullopt;
+    if (index < 0 || static_cast<size_t>(index) >= mode_keys.size())
+        throw std::runtime_error("Invalid routing mode.");
+    return static_cast<RoutingMode>(index);
+}
+
+std::optional<bool> flag_value(int index) {
+    if (index == 0) return std::nullopt;
+    if (index != 1 && index != 2) throw std::runtime_error("Invalid configuration override.");
+    return index == 1;
+}
+
 SubscriptionChange Settings::install(Subscription item, wstring const& previous_id) {
     bool selected = active == previous_id;
     if (previous_id.empty()) {

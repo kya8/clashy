@@ -38,7 +38,7 @@ inline ConfigurationResult compile_configuration(std::string_view yaml, ConfigOp
     return checked_configuration([&] { return configuration(yaml, options, steps, port, secret); });
 }
 
-inline ConfigurationResult checked_mode(std::string_view yaml, std::string_view mode) {
+inline ConfigurationResult checked_mode(std::string_view yaml, RoutingMode mode) {
     return checked_configuration([&] { return setting_mode(yaml, mode); });
 }
 

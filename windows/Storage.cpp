@@ -120,17 +120,16 @@ Settings read_settings(fs::path const& path) {
     p.theme = static_cast<int>(obj.GetNamedNumber(L"theme", 0));
     auto& o = s.options;
     o.executable = string_field(obj, L"core");
-    o.mixed = to_string(string_field(obj, L"mixed"));
-    o.http = to_string(string_field(obj, L"http"));
-    o.socks = to_string(string_field(obj, L"socks"));
-    o.log_level = to_string(string_field(obj, L"logLevel"));
-    o.mode = static_cast<int>(obj.GetNamedNumber(L"mode", -1));
-    o.lan = static_cast<int>(obj.GetNamedNumber(L"lan", 0));
-    o.ipv6 = static_cast<int>(obj.GetNamedNumber(L"ipv6", 0));
-    o.tcp = static_cast<int>(obj.GetNamedNumber(L"tcpConcurrent", 0));
-    for (auto const& cidr : obj.GetNamedArray(L"allowed", JsonArray{})) o.allowed.push_back(to_string(cidr.GetString()));
-    if (p.icon < 0 || p.icon > 3 || o.tcp < 0 || o.tcp > 2 || p.theme < 0 || p.theme > 2 || o.mode < -1 || o.mode > 2 ||
-        o.lan < 0 || o.lan > 2 || o.ipv6 < 0 || o.ipv6 > 2)
+    o.mixed = parse_port(to_string(string_field(obj, L"mixed")));
+    o.http = parse_port(to_string(string_field(obj, L"http")));
+    o.socks = parse_port(to_string(string_field(obj, L"socks")));
+    o.log_level = parse_log_level(to_string(string_field(obj, L"logLevel")));
+    o.mode = routing_mode(static_cast<int>(obj.GetNamedNumber(L"mode", -1)));
+    o.lan = flag_value(static_cast<int>(obj.GetNamedNumber(L"lan", 0)));
+    o.ipv6 = flag_value(static_cast<int>(obj.GetNamedNumber(L"ipv6", 0)));
+    o.tcp = flag_value(static_cast<int>(obj.GetNamedNumber(L"tcpConcurrent", 0)));
+    for (auto const& cidr : obj.GetNamedArray(L"allowed", JsonArray{})) o.add_allowed(to_string(cidr.GetString()));
+    if (p.icon < 0 || p.icon > 3 || p.theme < 0 || p.theme > 2)
         throw std::runtime_error("Invalid Clashy preferences.");
     for (auto const& value : obj.GetNamedArray(L"overwrites", JsonArray{})) {
         auto item = value.GetObject();
@@ -196,16 +195,16 @@ void write_settings(fs::path const& path, Settings const& s) {
     number(L"theme", s.preferences.theme);
     auto const& o = s.options;
     put(data, L"core", o.executable);
-    put(data, L"mixed", to_hstring(o.mixed));
-    put(data, L"http", to_hstring(o.http));
-    put(data, L"socks", to_hstring(o.socks));
-    put(data, L"logLevel", to_hstring(o.log_level));
-    number(L"mode", o.mode);
-    number(L"lan", o.lan);
-    number(L"ipv6", o.ipv6);
-    number(L"tcpConcurrent", o.tcp);
+    put(data, L"mixed", to_hstring(port_text(o.mixed)));
+    put(data, L"http", to_hstring(port_text(o.http)));
+    put(data, L"socks", to_hstring(port_text(o.socks)));
+    put(data, L"logLevel", to_hstring(log_level_key(o.log_level)));
+    number(L"mode", mode_index(o.mode));
+    number(L"lan", flag_index(o.lan));
+    number(L"ipv6", flag_index(o.ipv6));
+    number(L"tcpConcurrent", flag_index(o.tcp));
     JsonArray allowed;
-    for (auto const& range : o.allowed) allowed.Append(JsonValue::CreateStringValue(to_hstring(range)));
+    for (auto const& range : o.allowed_ranges()) allowed.Append(JsonValue::CreateStringValue(to_hstring(range)));
     data.SetNamedValue(L"allowed", allowed);
     JsonArray overwrites;
     for (auto const& edit : s.overwrites()) {

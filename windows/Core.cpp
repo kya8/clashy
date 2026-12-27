@@ -376,11 +376,11 @@ void Core::status(State& state, Options const& options) {
     auto host = local_proxy_host(config.GetNamedBoolean(L"allow-lan", false) ? string_field(config, L"bind-address") : L"");
     state.proxy_error = host ? L"" : L"Set bind-address to a loopback address or wildcard for the system proxy.";
     state.host = std::move(host).value_or(L"127.0.0.1");
-    auto listener = [&](PCWSTR key, std::string const& requested) {
+    auto listener = [&](PCWSTR key, std::optional<uint16_t> requested) {
         int number = static_cast<int>(config.GetNamedNumber(key, 0));
-        if (!requested.empty() && (number != std::stoi(requested) ||
+        if (requested && (number != *requested ||
             (number && state.proxy_error.empty() && !owns_listener(number, state.host))))
-            throw runtime_error(std::format("Clash could not apply {} {}. Check for port conflicts.", to_string(key), requested));
+            throw runtime_error(std::format("Clash could not apply {} {}. Check for port conflicts.", to_string(key), *requested));
         return number;
     };
     ProxyPorts ports{listener(L"mixed-port", options.mixed), listener(L"port", options.http),

@@ -27,7 +27,30 @@ struct Subscription {
 struct Options : ConfigOptions {
     wstring executable;
     bool operator==(Options const&) const = default;
+
+    // Both desktop editors use an empty list to inherit the upstream ranges.
+    void add_allowed(std::string cidr) {
+        if (!allowed) allowed.emplace();
+        allowed->push_back(std::move(cidr));
+    }
+    std::vector<std::string> const& allowed_ranges() const {
+        static const std::vector<std::string> empty;
+        return allowed ? *allowed : empty;
+    }
 };
+
+// The desktop editors and JSON files use blank port and level strings,
+// mode -1, and the flag indices 0 (inherit), 1 (on), 2 (off).
+std::optional<uint16_t> parse_port(std::string_view text);
+std::optional<LogLevel> parse_log_level(std::string_view text);
+std::optional<RoutingMode> routing_mode(int index);
+std::optional<bool> flag_value(int index);
+inline std::string port_text(std::optional<uint16_t> port) { return port ? std::to_string(*port) : ""; }
+constexpr std::string_view log_level_key(std::optional<LogLevel> level) {
+    return level ? log_level_keys.at(static_cast<size_t>(*level)) : ""sv;
+}
+constexpr int mode_index(std::optional<RoutingMode> mode) { return mode ? static_cast<int>(*mode) : -1; }
+constexpr int flag_index(std::optional<bool> value) { return !value ? 0 : *value ? 1 : 2; }
 
 inline constexpr std::array sections{L"Home"sv, L"Proxies"sv, L"Subscriptions"sv,
     L"Overwrites"sv, L"Clash"sv, L"Rules"sv, L"Connections"sv, L"Logs"sv};
@@ -128,6 +151,8 @@ struct State {
     std::vector<Group> groups;
     std::map<wstring, Target> targets;
     std::set<wstring> testing;
+
+    int displayed_mode() const { return running ? mode : mode_index(settings.options.mode); }
 };
 
 inline std::wstring bytes(uint64_t value) {
