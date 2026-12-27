@@ -6,6 +6,14 @@ tags=$(git for-each-ref --points-at="$GITHUB_SHA" \
   --format='%(objecttype) %(refname:strip=2)' refs/tags |
   awk '$1 == "tag" && $2 ~ /^v[0-9]+\.[0-9]+\.[0-9]+/ { print $2 }')
 
+# Signing and publication must use the same annotated tag as the candidate.
+if [[ -n ${TAG:-} ]]; then
+  if [[ "$tags" != "$TAG" || "$(git rev-parse "refs/tags/$TAG")" != "$TAG_SHA" ]]; then
+    echo "::error::The release tag changed during the build." >&2
+    exit 1
+  fi
+fi
+
 case "$tags" in
   '')
     echo "No annotated version tag on $GITHUB_SHA. Skipping release." >&2

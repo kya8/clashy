@@ -50,10 +50,10 @@ jobs:
     if: needs.candidate.outputs.tag != ''
     uses: ./.github/workflows/linux.yml
 
-  release:
-    name: Build macOS and publish release
-    needs: [candidate, windows, linux]
-    if: github.ref == 'refs/heads/release' && !github.event.deleted
+  macos:
+    name: Build and sign macOS
+    needs: candidate
+    if: needs.candidate.outputs.tag != ''
     runs-on: xcode-27
     permissions:
       # Listing drafts requires push access, even for the eligibility check.
@@ -62,8 +62,10 @@ jobs:
       name: release
       deployment: false
     env:
-      EXPECTED_TAG: ${{ needs.candidate.outputs.tag }}
-      EXPECTED_TAG_SHA: ${{ needs.candidate.outputs.tag_sha }}
+      TAG: ${{ needs.candidate.outputs.tag }}
+      TAG_SHA: ${{ needs.candidate.outputs.tag_sha }}
+    outputs:
+      mihomo_tag: ${{ steps.core.outputs.mihomo_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,17 +73,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check the pushed commit and existing releases
+      - name: Recheck the release tag and drafts before signing
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(.github/scripts/release-tag.sh)
-          if [[ -n "$tag" && ( "$tag" != "$EXPECTED_TAG" ||
-                "$(git rev-parse "refs/tags/$tag")" != "$EXPECTED_TAG_SHA" ) ]]; then
-            echo "::error::The release tag changed while preparing the packages."
-            exit 1
-          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Check out dependencies
@@ -95,8 +92,12 @@ jobs:
           cache-dependency-path: third_party/mihomo/go.sum
 
       - name: Build the Clash core
+        id: core
         if: steps.check.outputs.tag != ''
-        run: ./build.sh mihomo "$RUNNER_TEMP/mihomo"
+        run: |
+          ./build.sh mihomo "$RUNNER_TEMP/mihomo"
+          mihomo_tag=$(git -C third_party/mihomo describe --tags --exact-match --match 'v[0-9]*')
+          echo "mihomo_tag=$mihomo_tag" >> "$GITHUB_OUTPUT"
 
       - name: Build and sign macOS bundles with and without the Clash core
         if: steps.check.outputs.tag != ''
@@ -106,61 +107,77 @@ jobs:
         run: |
           source .github/scripts/signing-keychain.sh
           MIHOMO_BINARY="$RUNNER_TEMP/mihomo/mihomo" ./build.sh full "$identity" "$keychain"
+          out=build/macos/proxy-helper-release
+          test "$(plutil -extract ClashyVersion raw "$out/clashy.app/Contents/Info.plist")" = "$TAG"
+          for suffix in .zip -with-core.zip; do
+            mv "$out/clashy-${TAG//[\/#]/-}-macos-arm64$suffix" "$RUNNER_TEMP/clashy-macos-arm64$suffix"
+          done
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.check.outputs.tag != ''
         with:
-          pattern: clashy-windows-*
-          path: ${{ runner.temp }}/windows
-          merge-multiple: true
-          skip-decompress: true
+          path: ${{ runner.temp }}/clashy-macos-arm64.zip
+          archive: false
+          if-no-files-found: error
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.check.outputs.tag != ''
         with:
-          pattern: clashy-linux-*
-          path: ${{ runner.temp }}/linux
+          path: ${{ runner.temp }}/clashy-macos-arm64-with-core.zip
+          archive: false
+          if-no-files-found: error
+
+  publish:
+    needs: [candidate, macos, windows, linux]
+    if: needs.macos.outputs.mihomo_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: clashy-*
+          path: ${{ runner.temp }}/packages
           merge-multiple: true
           skip-decompress: true
 
       - name: Publish macOS, Linux and Windows packages
-        if: steps.check.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.check.outputs.tag }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          TAG_SHA: ${{ needs.candidate.outputs.tag_sha }}
+          MIHOMO_TAG: ${{ needs.macos.outputs.mihomo_tag }}
         run: |
-          out=build/macos/proxy-helper-release
-          app="$out/clashy.app"
-          test "$(plutil -extract ClashyVersion raw "$app/Contents/Info.plist")" = "$TAG"
           version=${TAG//[\/#]/-}
-          archive="$out/clashy-$version-macos-arm64"
-          assets=("$archive.zip" "$archive-with-core.zip")
-          for arch in amd64 arm64; do
-            src="$RUNNER_TEMP/linux/clashy-linux-$arch.tar.xz"
-            dst="$RUNNER_TEMP/linux/clashy-$version-linux-$arch.tar.xz"
-            test -s "$src"
+          packages=(
+            macos-arm64.zip macos-arm64-with-core.zip
+            linux-{amd64,arm64}.tar.xz
+            windows-{x64,arm64}-unsigned{.msi,-with-core.zip}
+          )
+          assets=()
+          for package in "${packages[@]}"; do
+            src="$RUNNER_TEMP/packages/clashy-$package"
+            dst="$RUNNER_TEMP/packages/clashy-$version-${package/-unsigned/}"
+            if [[ ! -s "$src" ]]; then
+              echo "::error::Missing or empty package ${src##*/}"
+              exit 1
+            fi
             mv "$src" "$dst"
             assets+=("$dst")
           done
-          for arch in x64 arm64; do
-            for suffix in .msi -with-core.zip; do
-              src="$RUNNER_TEMP/windows/clashy-windows-$arch-unsigned$suffix"
-              dst="$RUNNER_TEMP/windows/clashy-$version-windows-$arch$suffix"
-              if [[ ! -s "$src" ]]; then
-                echo "::error::Missing or empty Windows package ${src##*/}"
-                exit 1
-              fi
-              mv "$src" "$dst"
-              assets+=("$dst")
-            done
-          done
 
-          # A release may have appeared or the tag may have moved during signing.
+          # A release may have appeared or the tag may have moved during the build.
           tag=$(.github/scripts/release-tag.sh)
           if [[ -z "$tag" ]]; then exit 0; fi
           encoded_tag=$(jq -rn --arg tag "$TAG" '$tag | @uri')
           remote=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$encoded_tag" --jq '.object.sha')
-          if [[ "$tag" != "$TAG" || "$remote" != "$(git rev-parse "refs/tags/$TAG")" ]]; then
+          if [[ "$remote" != "$TAG_SHA" ]]; then
             echo "::error::The release tag changed during the build."
             exit 1
           fi
@@ -171,7 +188,6 @@ jobs:
             release_flags+=(--prerelease)
           fi
 
-          mihomo_tag=$(git -C third_party/mihomo describe --tags --exact-match --match 'v[0-9]*')
           upstream=https://github.com/MetaCubeX/mihomo
           source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
           gh release create "$TAG" "${assets[@]}" "${release_flags[@]}" --notes-file - <<EOF
@@ -182,6 +198,6 @@ jobs:
           Both Linux archives include the core and require Wayland and glibc 2.35 or later.
           [Linux build script]($source_url/linux/build.sh) · [Core build]($source_url/linux/packaging/core.sh)
 
-          Clash core $mihomo_tag (GPLv3)
-          [Source code]($upstream/tree/$mihomo_tag) · [macOS build script]($source_url/macos/Scripts/prepare-mihomo.sh) · [Windows build script]($source_url/windows/prepare-core.ps1) · [Dependency sources]($upstream/releases/download/$mihomo_tag/vendor.tar.gz)
+          Clash core $MIHOMO_TAG (GPLv3)
+          [Source code]($upstream/tree/$MIHOMO_TAG) · [macOS build script]($source_url/macos/Scripts/prepare-mihomo.sh) · [Windows build script]($source_url/windows/prepare-core.ps1) · [Dependency sources]($upstream/releases/download/$MIHOMO_TAG/vendor.tar.gz)
           EOF
