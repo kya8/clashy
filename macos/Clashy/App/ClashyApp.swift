@@ -190,8 +190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list]
+    ) async -> Int {
+        let options: UNNotificationPresentationOptions = [.banner, .list]
+        return Int(options.rawValue)
     }
 
     nonisolated func userNotificationCenter(

@@ -75,7 +75,7 @@ final class CoreProcess {
         stop_waiter = nil
     }
 
-    static func compile(_ request: ConfigRequest, using files: AppFiles) async throws -> String {
+    @concurrent nonisolated static func compile(_ request: ConfigRequest, using files: AppFiles) async throws -> String {
         let id = UUID()
         let input = files.root.appending(path: "compile-\(id).json")
         let output = files.root.appending(path: "compile-\(id).yaml")

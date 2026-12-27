@@ -1,3 +1,5 @@
+import ClashyShared
+import CxxStdlib
 import Foundation
 
 struct CoreVersion: Decodable {
@@ -35,11 +37,7 @@ struct CoreStatus: Decodable {
 
     var local_proxy_host: String? {
         guard allow_lan == true, let bind_address else { return "127.0.0.1" }
-        switch bind_address {
-        case "", "*", "0.0.0.0", "::", "[::]": return "127.0.0.1"
-        case "::1", "[::1]": return "::1"
-        default: return bind_address.hasPrefix("127.") ? bind_address : nil
-        }
+        return clashy.local_proxy_host(std.wstring(bind_address)).value.map { String($0) }
     }
 }
 
@@ -140,14 +138,14 @@ struct Connection: Decodable, Identifiable {
         case id, metadata, upload, download, chains, rule, rulePayload
     }
 
-    mutating func measure_rates(since previous: Self, over seconds: Double) {
-        download_rate = Self.bytes_per_second(download, since: previous.download, over: seconds)
-        upload_rate = Self.bytes_per_second(upload, since: previous.upload, over: seconds)
-    }
-
-    private static func bytes_per_second(_ total: Int64, since previous: Int64, over seconds: Double) -> Int64 {
-        guard seconds > 0, previous >= 0, total >= previous else { return 0 }
-        return Int64(exactly: (Double(total - previous) / seconds).rounded(.down)) ?? Int64.max
+    static func measure_rates(_ rows: inout [Self], since previous: [Self], over seconds: Double) {
+        let indices = Dictionary(previous.indices.lazy.map { (previous[$0].id, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+        for i in rows.indices {
+            guard let j = indices[rows[i].id] else { continue }
+            rows[i].download_rate = clashy.bytes_per_second(rows[i].download, previous[j].download, seconds)
+            rows[i].upload_rate = clashy.bytes_per_second(rows[i].upload, previous[j].upload, seconds)
+        }
     }
 
     struct Metadata: Decodable {

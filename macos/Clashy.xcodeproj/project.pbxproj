@@ -21,7 +21,7 @@
         A00000000000000000000002 = {
             isa = PBXNativeTarget;
             buildConfigurationList = A00000000000000000000012;
-            buildPhases = (A0000000000000000000000B, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009, A0000000000000000000000C);
+            buildPhases = (A0000000000000000000000B, C00000000000000000000001, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009, A0000000000000000000000C);
             buildRules = ();
             dependencies = (A0000000000000000000000D);
             fileSystemSynchronizedGroups = (A00000000000000000000004, A00000000000000000000010);
@@ -76,6 +76,18 @@
             isa = XCBuildConfiguration; baseConfigurationReference = A0000000000000000000000A;
             buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";};
             name = Release;
+        };
+        C00000000000000000000001 = {
+            isa = PBXShellScriptBuildPhase;
+            alwaysOutOfDate = 1;
+            buildActionMask = 2147483647;
+            files = ();
+            inputPaths = ("$(SRCROOT)/Scripts/build-shared.sh");
+            name = "Build shared C++ library with CMake";
+            outputPaths = ("$(CLASHY_SHARED_DIR)/lib/libclashy_shared.a");
+            runOnlyForDeploymentPostprocessing = 0;
+            shellPath = /bin/sh;
+            shellScript = "\"$SCRIPT_INPUT_FILE_0\"\n";
         };
         B00000000000000000000002 = {
             isa = PBXNativeTarget;

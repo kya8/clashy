@@ -1014,12 +1014,7 @@ final class AppModel {
             if let sample_time = connection_sample_time, !connections.isEmpty, !next.isEmpty {
                 let elapsed = sample_time.duration(to: now).components
                 let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
-                let previous = Dictionary(connections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-                for index in next.indices {
-                    if let sample = previous[next[index].id] {
-                        next[index].measure_rates(since: sample, over: seconds)
-                    }
-                }
+                Connection.measure_rates(&next, since: connections, over: seconds)
             }
             connection_sample_time = now
             connections = next

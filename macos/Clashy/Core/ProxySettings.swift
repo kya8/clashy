@@ -75,7 +75,8 @@ struct ProxyChange {
 
     static func decode(_ payload: Data) throws -> [String: Self] {
         guard payload.count <= max_payload,
-              let plist = try PropertyListSerialization.propertyList(from: payload, format: nil) as? [String: [String: Any]],
+              let plist = try PropertyListSerialization.propertyList(from: payload, options: .init(), format: nil)
+                as? [String: [String: Any]],
               !plist.isEmpty else { throw ClashyError("Invalid proxy settings request.") }
         return try plist.mapValues {
             try Self(expected: ProxySettings(plist: $0["expected"]), target: ProxySettings(plist: $0["target"]))

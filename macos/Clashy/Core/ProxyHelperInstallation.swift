@@ -19,7 +19,7 @@ struct ProxyHelperInstallation {
 
     private static var supports_settings: Bool {
         guard let data = try? Data(contentsOf: ProxyHelperIdentity.plist),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: .init(), format: nil) as? [String: Any],
               let services = plist["MachServices"] as? [String: Bool] else { return false }
         return services[ProxyHelperIdentity.service_name] == true
     }

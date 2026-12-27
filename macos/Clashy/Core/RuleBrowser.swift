@@ -1,3 +1,4 @@
+import ClashyShared
 import Foundation
 
 struct RuleQuery: Hashable, Sendable {
@@ -6,7 +7,7 @@ struct RuleQuery: Hashable, Sendable {
 }
 
 struct RulePage: Sendable {
-    static let capacity = 200
+    static let capacity = clashy.rule_page_capacity
     let query: RuleQuery
     let rows: [RouteRule]
     let count: Int
@@ -20,42 +21,39 @@ struct RulePage: Sendable {
 // search index off the main actor, only for the lifetime of the Rules page.
 actor RuleBrowser {
     private let rules: [RouteRule]
+    private var index: clashy.RuleIndex
     private var filter = ""
-    private var matches: [Int] = []
 
     init(_ rules: [RouteRule]) {
         self.rules = rules
+        index = clashy.RuleIndex(rules.count)
     }
 
     func page(_ query: RuleQuery) throws -> RulePage {
         try Task.checkCancellation()
         if query.filter != filter {
-            var found: [Int] = []
-            if !query.filter.isEmpty {
-                for (index, rule) in rules.enumerated() {
-                    if index.isMultiple(of: 256) { try Task.checkCancellation() }
-                    if rule.type.localizedCaseInsensitiveContains(query.filter)
+            if query.filter.isEmpty {
+                index.reset()
+            } else {
+                let complete = clashy.search_rules(&index, { i in
+                    let rule = rules[i]
+                    return rule.type.localizedCaseInsensitiveContains(query.filter)
                         || rule.payload.localizedCaseInsensitiveContains(query.filter)
-                        || rule.proxy.localizedCaseInsensitiveContains(query.filter) {
-                        found.append(index)
-                    }
-                }
+                        || rule.proxy.localizedCaseInsensitiveContains(query.filter)
+                }, { Task.isCancelled })
+                if !complete { throw CancellationError() }
             }
-            matches = found
             filter = query.filter
         }
 
-        let count = filter.isEmpty ? rules.count : matches.count
-        let last_page = max(1, (count + RulePage.capacity - 1) / RulePage.capacity)
-        let page = min(max(1, query.page), last_page)
-        let start = (page - 1) * RulePage.capacity
-        let end = min(start + RulePage.capacity, count)
-        let rows = (start..<end).map { offset in
-            let index = filter.isEmpty ? offset : matches[offset]
-            var rule = rules[index]
-            rule.position = index + 1
-            return rule
+        var rows: [RouteRule] = []
+        rows.reserveCapacity(min(rules.count, RulePage.capacity))
+        let info = clashy.rule_page(&index, max(1, query.page) - 1) { i in
+            var rule = rules[i]
+            rule.position = i + 1
+            rows.append(rule)
         }
-        return RulePage(query: RuleQuery(filter: filter, page: page), rows: rows, count: count)
+        let actual = RuleQuery(filter: filter, page: info.index + 1)
+        return RulePage(query: actual, rows: rows, count: info.count)
     }
 }

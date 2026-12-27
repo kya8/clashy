@@ -11,7 +11,8 @@ Usage: $0 [debug|release]                        Build an ad hoc app (default de
 
 Set MIHOMO_BINARY to the prepared executable for an additional full ZIP with
 the core and its adjacent LICENSE.txt and Notices.txt.
-Set LIBYAML_PREFIX to use an existing static libyaml installation.
+Building the app requires CMake 3.21 or later. Set LIBYAML_PREFIX to use an
+existing static libyaml installation.
 EOF
 }
 
@@ -39,13 +40,13 @@ build_app() {
     if [[ -z $libyaml_prefix || $mode == full ]]; then
         check_submodule libyaml
     fi
-    if [[ -z $libyaml_prefix ]]; then
-        libyaml_prefix="$project/build/macos/deps/libyaml"
-        macos/Scripts/build-libyaml.sh "$libyaml_prefix" "$arch"
+    if [[ -n $libyaml_prefix ]]; then
+        libyaml_prefix=$(cd "$libyaml_prefix" && pwd -P)
+        set -- "LIBYAML_PREFIX=$libyaml_prefix" "$@"
     fi
     xcodebuild -project macos/Clashy.xcodeproj -scheme Clashy -configuration "$configuration" \
         -derivedDataPath "$derived" -destination "platform=macOS,arch=$arch" \
-        "ARCHS=$arch" "LIBYAML_PREFIX=$libyaml_prefix" "$@" build
+        "ARCHS=$arch" "$@" build
     product="$derived/Build/Products/$configuration/clashy.app"
 }
 

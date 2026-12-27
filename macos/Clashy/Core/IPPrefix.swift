@@ -1,29 +1,17 @@
+import ClashyShared
+import CxxStdlib
 import Foundation
-import Network
 
-struct IPPrefix {
-    private let address: Data
-    private let length: Int
+typealias IPPrefix = clashy.Prefix
 
+extension clashy.Prefix {
     init?(_ text: String) {
-        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 2, let address = Self.address(String(parts[0])),
-              !parts[1].isEmpty, parts[1].utf8.allSatisfy({ (48...57).contains($0) }),
-              let length = Int(parts[1]), (0...(address.count * 8)).contains(length) else { return nil }
-        self.address = address
-        self.length = length
+        guard let parsed = text.withView({ clashy.parse_prefix($0).value }) else { return nil }
+        self = parsed
     }
 
     func contains(_ host: String) -> Bool {
-        guard let other = Self.address(host), other.count == address.count else { return false }
-        let (bytes, remainder) = length.quotientAndRemainder(dividingBy: 8)
-        guard address.prefix(bytes) == other.prefix(bytes) else { return false }
-        return remainder == 0 || (address[bytes] ^ other[bytes]) >> (8 - remainder) == 0
-    }
-
-    private static func address(_ text: String) -> Data? {
-        guard !text.contains("%") else { return nil }
-        return IPv4Address(text)?.rawValue ?? IPv6Address(text)?.rawValue
+        host.withView { contains($0) }
     }
 }
 
