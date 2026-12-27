@@ -318,15 +318,10 @@ void Core::status(State& state, Options const& options) {
     state.version = field(get("/version"),"version");
     auto mode = json.value("mode","rule");
     state.mode = mode == "direct" ? 2 : mode == "global" ? 1 : 0;
-    state.proxy_error.clear();
-    state.host = L"127.0.0.1";
-    if (json.value("allow-lan",false)) {
-        auto host = field(json,"bind-address");
-        if (host == L"::1" || host == L"[::1]") state.host = L"::1";
-        else if (host.starts_with(L"127.") && Prefix("127.0.0.0/8").contains(utf8(host))) state.host = host;
-        else if (!host.empty() && host != L"*" && host != L"0.0.0.0" && host != L"::" && host != L"[::]")
-            state.proxy_error = L"Use a loopback address or wildcard for the local proxy.";
-    }
+    auto host = local_proxy_host(json.value("allow-lan", false) ? field(json, "bind-address") : L"");
+    if (host && host->starts_with(L"127.") && !Prefix("127.0.0.0/8").contains(utf8(*host))) host.reset();
+    state.proxy_error = host ? L"" : L"Use a loopback address or wildcard for the local proxy.";
+    state.host = std::move(host).value_or(L"127.0.0.1");
     auto listener = [&](char const* name, string const& setting) {
         int port = json.value(name,0);
         if (!setting.empty() && (std::stoi(setting) != port ||
@@ -334,20 +329,15 @@ void Core::status(State& state, Options const& options) {
             throw runtime_error("Clash could not apply " + string(name) + " " + setting + ".");
         return port;
     };
-    int mixed = listener("mixed-port",options.mixed);
-    state.port = listener("port",options.http);
-    state.socks = listener("socks-port",options.socks);
-    if (!state.port) state.port = mixed;
-    if (!state.socks) state.socks = mixed;
-    auto contains = [&](char const* key, bool fallback) {
-        if (!json[key].is_array()) return fallback;
-        for (auto const& range : json[key])
-            if (Prefix(range.get<string>()).contains(utf8(state.host))) return true;
-        return false;
-    };
+    ProxyPorts ports{listener("mixed-port", options.mixed), listener("port", options.http),
+                     listener("socks-port", options.socks)};
+    state.port = ports.http;
+    state.socks = ports.socks;
+    auto ranges = [&](char const* key) { return json[key].get_ptr<Json::array_t const*>(); };
     if (!state.socks && !state.port) state.proxy_error = L"Enable a local proxy listener first.";
     else if (!json["authentication"].empty()) state.proxy_error = L"The proxy requires authentication.";
-    else if (!contains("lan-allowed-ips",true) || contains("lan-disallowed-ips",false))
+    else if (!lan_allows(utf8(state.host), ranges("lan-allowed-ips"), ranges("lan-disallowed-ips"),
+                         [](Json const& entry) -> string_view { return entry.get_ref<string const&>(); }))
         state.proxy_error = L"The LAN access rules block the local proxy.";
 }
 

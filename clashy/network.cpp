@@ -33,6 +33,14 @@ std::vector<std::wstring> network_list(std::wstring_view text) {
     return result;
 }
 
+std::optional<std::wstring> local_proxy_host(std::wstring bind) {
+    if (bind.empty() || bind == L"*" || bind == L"0.0.0.0" || bind == L"::" || bind == L"[::]")
+        return L"127.0.0.1";
+    if (bind == L"::1" || bind == L"[::1]") return L"::1";
+    if (bind.starts_with(L"127.")) return bind;
+    return std::nullopt;
+}
+
 namespace {
 bool parse_address(int family, std::string_view address, std::array<unsigned char, 16>& bytes) {
     char buffer[INET6_ADDRSTRLEN];

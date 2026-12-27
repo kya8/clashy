@@ -369,15 +369,9 @@ void Core::status(State& state, Options const& options) {
     state.version = string_field(get(L"/version"), L"version");
     auto mode = string_field(config, L"mode");
     state.mode = mode == L"global" ? 1 : mode == L"direct" ? 2 : 0;
-    state.proxy_error.clear();
-    state.host = L"127.0.0.1";
-    if (config.GetNamedBoolean(L"allow-lan", false)) {
-        auto bind = string_field(config, L"bind-address");
-        if (bind == L"[::1]" || bind == L"::1") state.host = L"::1";
-        else if (bind.starts_with(L"127.")) state.host = bind;
-        else if (!bind.empty() && bind != L"*" && bind != L"0.0.0.0" && bind != L"::" && bind != L"[::]")
-            state.proxy_error = L"Set bind-address to a loopback address or wildcard for the system proxy.";
-    }
+    auto host = local_proxy_host(config.GetNamedBoolean(L"allow-lan", false) ? string_field(config, L"bind-address") : L"");
+    state.proxy_error = host ? L"" : L"Set bind-address to a loopback address or wildcard for the system proxy.";
+    state.host = std::move(host).value_or(L"127.0.0.1");
     auto listener = [&](PCWSTR key, std::string const& requested) {
         int number = static_cast<int>(config.GetNamedNumber(key, 0));
         if (!requested.empty() && (number != std::stoi(requested) ||
@@ -385,24 +379,21 @@ void Core::status(State& state, Options const& options) {
             throw runtime_error(std::format("Clash could not apply {} {}. Check for port conflicts.", to_string(key), requested));
         return number;
     };
-    int mixed = listener(L"mixed-port", options.mixed);
-    state.port = listener(L"port", options.http);
-    state.socks = listener(L"socks-port", options.socks);
-    if (!state.port) state.port = mixed;
-    if (!state.socks) state.socks = mixed;
+    ProxyPorts ports{listener(L"mixed-port", options.mixed), listener(L"port", options.http),
+                     listener(L"socks-port", options.socks)};
+    state.port = ports.http;
+    state.socks = ports.socks;
 
-    auto includes_host = [&](PCWSTR key, bool fallback) {
-        auto ranges = config.GetNamedValue(key, nullptr);
-        if (!ranges || ranges.ValueType() != JsonValueType::Array) return fallback;
-        for (auto const& entry : ranges.GetArray()) {
-            if (Prefix(to_string(entry.GetString())).contains(to_string(state.host))) return true;
-        }
-        return false;
+    auto ranges = [&](PCWSTR key) -> std::optional<JsonArray> {
+        auto value = config.GetNamedValue(key, nullptr);
+        if (!value || value.ValueType() != JsonValueType::Array) return std::nullopt;
+        return value.GetArray();
     };
     auto auth = config.GetNamedValue(L"authentication", nullptr);
     if (auth && auth.ValueType() == JsonValueType::Array && auth.GetArray().Size())
         state.proxy_error = L"The local proxy requires authentication. Configure the system proxy manually.";
-    else if (!includes_host(L"lan-allowed-ips", true) || includes_host(L"lan-disallowed-ips", false))
+    else if (!lan_allows(to_string(state.host), ranges(L"lan-allowed-ips"), ranges(L"lan-disallowed-ips"),
+                         [](auto const& entry) { return to_string(entry.GetString()); }))
         state.proxy_error = L"The LAN ranges block the local proxy. Allow " + state.host + L".";
 }
 
