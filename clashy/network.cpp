@@ -1,7 +1,15 @@
 #include "network.hpp"
 #include <algorithm>
 #include <charconv>
+#include <format>
 #include <stdexcept>
+
+#ifdef __APPLE__
+#include <Network/Network.h>
+#include <cstring>
+#include <memory>
+#include <type_traits>
+#endif
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -25,23 +33,48 @@ std::vector<std::wstring> network_list(std::wstring_view text) {
     return result;
 }
 
-Prefix::Prefix(std::string const& text) {
+namespace {
+bool parse_address(int family, std::string_view address, std::array<unsigned char, 16>& bytes) {
+    char buffer[INET6_ADDRSTRLEN];
+    if (address.empty() || address.size() >= sizeof(buffer) || address.contains('\0') || address.contains('%'))
+        return false;
+    address.copy(buffer, address.size());
+    buffer[address.size()] = '\0';
+#ifdef __APPLE__
+    // Network.framework accepts abbreviated IPv4 addresses, but converts
+    // IPv4-mapped IPv6 endpoints to IPv4. Keep IPv6 prefixes at 128 bits.
+    if (family == AF_INET) {
+        if (address.contains(':')) return false;
+        std::unique_ptr<std::remove_pointer_t<nw_endpoint_t>, decltype(&nw_release)>
+            endpoint(nw_endpoint_create_host(buffer, "0"), nw_release);
+        auto addr = endpoint ? nw_endpoint_get_address(endpoint.get()) : nullptr;
+        if (!addr || addr->sa_family != AF_INET) return false;
+        auto ip = reinterpret_cast<sockaddr_in const*>(addr);
+        std::memcpy(bytes.data(), &ip->sin_addr, sizeof(ip->sin_addr));
+        return true;
+    }
+#endif
+    return inet_pton(family, buffer, bytes.data()) == 1;
+}
+}
+
+Prefix::Prefix(std::string_view text) {
     auto slash = text.find('/');
     auto address = text.substr(0, slash);
     family = address.find(':') == address.npos ? AF_INET : AF_INET6;
-    if (slash != text.npos && address.find('\0') == address.npos && inet_pton(family, address.c_str(), bytes.data()) == 1) {
+    if (slash != text.npos && parse_address(family, address, bytes)) {
         auto begin = text.data() + slash + 1;
         auto end = text.data() + text.size();
         auto parsed = std::from_chars(begin, end, bits);
         if (parsed.ec == std::errc{} && parsed.ptr == end && *begin != '-' &&
             bits >= 0 && bits <= (family == AF_INET ? 32 : 128)) return;
     }
-    throw std::runtime_error("Invalid IPv4 or IPv6 CIDR range “" + text + "”.");
+    throw std::runtime_error(std::format("Invalid IPv4 or IPv6 CIDR range “{}”.", text));
 }
 
-bool Prefix::contains(std::string const& host) const {
+bool Prefix::contains(std::string_view host) const {
     std::array<unsigned char, 16> other{};
-    if (inet_pton(family, host.c_str(), other.data()) != 1) return false;
+    if (!parse_address(family, host, other)) return false;
     int n = bits / 8, rest = bits % 8;
     if (!std::equal(bytes.begin(), bytes.begin() + n, other.begin())) return false;
     return !rest || ((bytes[n] ^ other[n]) >> (8 - rest)) == 0;

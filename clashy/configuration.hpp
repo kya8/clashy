@@ -1,12 +1,18 @@
 #pragma once
 #include "model.hpp"
+#include <span>
 
 namespace clashy {
 struct ListenerPorts {
     int http{}, socks{}, mixed{};
 };
-ListenerPorts listener_ports(std::string const& yaml);
-void validate_yaml(std::string const& yaml);
-std::string configuration(std::string const& yaml, Settings const& settings,
+ListenerPorts listener_ports(std::string_view yaml);
+void validate_yaml(std::string_view yaml);
+std::string setting_mode(std::string_view yaml, std::string_view mode);
+
+// The isolated compiler receives only the active overwrites, in execution order.
+std::string configuration(std::string_view yaml, Options const& options,
+                          std::span<Overwrite const> overwrites, uint16_t port, std::string_view secret);
+std::string configuration(std::string_view yaml, Settings const& settings,
                           uint16_t port = 0, std::string_view secret = {});
 }

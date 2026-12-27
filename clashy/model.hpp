@@ -51,6 +51,7 @@ struct Options {
     int mode = -1;
     int lan{}, ipv6{}, tcp{};
     std::vector<std::string> allowed;
+    bool explicit_allowed{};
     bool operator==(Options const&) const = default;
 };
 

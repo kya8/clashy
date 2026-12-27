@@ -8,49 +8,12 @@ namespace clashy {
 namespace {
 using Clock = std::chrono::steady_clock;
 
-constexpr char runner[] = R"js(
-((source, json) => {
-    "use strict";
-    function freeze(value) {
-        if (value && typeof value === "object") {
-            for (const key of Object.keys(value)) freeze(value[key]);
-            Object.freeze(value);
-        }
-        return value;
-    }
-    const input = freeze(JSON.parse(json));
-    const { stringify } = JSON;
-    const { isArray } = Array;
-    const { getPrototypeOf, prototype } = Object;
-    const { isFinite } = Number;
-
-    const apply = Function('"use strict";\n' + source + '\n' +
-        'if (typeof overwrite !== "function") throw new TypeError("Define overwrite(upstream).");\n' +
-        'return overwrite;')();
-    const result = apply(input);
-    if (!result || typeof result !== "object" || isArray(result))
-        throw new TypeError("overwrite must return a configuration object.");
-    return stringify(result, function(key, value) {
-        const type = typeof value;
-        if (type === "undefined" || type === "function" || type === "symbol" ||
-            type === "bigint" || (type === "number" && !isFinite(value)))
-            throw new TypeError("The result must contain only JSON-compatible values.");
-        if (value && type === "object" && !isArray(value)) {
-            const parent = getPrototypeOf(value);
-            if (parent !== prototype && parent !== null)
-                throw new TypeError("The result must contain plain objects.");
-        }
-        return value;
-    });
-})
-)js";
-
 int interrupt(JSContext*, void* deadline) {
     return Clock::now() >= *static_cast<Clock::time_point*>(deadline);
 }
 }
 
-std::string run_javascript(std::string const& source, std::string const& upstream_json) {
+std::string run_javascript(std::string_view source, std::string_view upstream_json) {
     using namespace std::chrono_literals;
     // No host APIs or module loader. Each overwrite gets fresh globals and a bounded heap.
     auto deadline = Clock::now() + 2s;
@@ -64,7 +27,7 @@ std::string run_javascript(std::string const& source, std::string const& upstrea
     auto ctx = context.get();
     if (!ctx) throw std::bad_alloc();
 
-    auto fn = JS_Eval(ctx, runner, sizeof(runner) - 1, "clashy://overwrite.js", JS_EVAL_TYPE_GLOBAL);
+    auto fn = JS_Eval(ctx, javascript_runner, sizeof(javascript_runner) - 1, "clashy://overwrite.js", JS_EVAL_TYPE_GLOBAL);
     JSValue args[]{JS_NewStringLen(ctx, source.data(), source.size()),
                    JS_NewStringLen(ctx, upstream_json.data(), upstream_json.size())};
     auto result = JS_IsException(fn) || JS_IsException(args[0]) || JS_IsException(args[1]) ?

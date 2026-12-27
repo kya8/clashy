@@ -2,6 +2,7 @@
 
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace clashy {
@@ -11,8 +12,8 @@ class Prefix {
     std::array<unsigned char, 16> bytes{};
     int family{}, bits{};
 public:
-    explicit Prefix(std::string const& text);
-    bool contains(std::string const& host) const;
+    explicit Prefix(std::string_view text);
+    bool contains(std::string_view host) const;
     std::vector<std::wstring> ipv4_patterns() const;
 };
 }
