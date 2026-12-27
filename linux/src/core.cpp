@@ -334,9 +334,9 @@ void Core::status(State& state, Options const& options) {
     state.port = ports.http;
     state.socks = ports.socks;
     auto ranges = [&](char const* key) { return json[key].get_ptr<Json::array_t const*>(); };
-    if (!state.socks && !state.port) state.proxy_error = L"Enable a local proxy listener first.";
+    if (!ports.enabled()) state.proxy_error = L"Enable a local proxy listener first.";
     else if (!json["authentication"].empty()) state.proxy_error = L"The proxy requires authentication.";
-    else if (!lan_allows(utf8(state.host), ranges("lan-allowed-ips"), ranges("lan-disallowed-ips"),
+    else if (!lan_allows(local_proxy_client(utf8(state.host)), ranges("lan-allowed-ips"), ranges("lan-disallowed-ips"),
                          [](Json const& entry) -> string_view { return entry.get_ref<string const&>(); }))
         state.proxy_error = L"The LAN access rules block the local proxy.";
 }

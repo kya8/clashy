@@ -385,11 +385,12 @@ void Core::status(State& state, Options const& options) {
         return value.GetArray();
     };
     auto auth = config.GetNamedValue(L"authentication", nullptr);
+    auto client = local_proxy_client(to_string(state.host));
     if (auth && auth.ValueType() == JsonValueType::Array && auth.GetArray().Size())
         state.proxy_error = L"The local proxy requires authentication. Configure the system proxy manually.";
-    else if (!lan_allows(to_string(state.host), ranges(L"lan-allowed-ips"), ranges(L"lan-disallowed-ips"),
+    else if (!lan_allows(client, ranges(L"lan-allowed-ips"), ranges(L"lan-disallowed-ips"),
                          [](auto const& entry) { return to_string(entry.GetString()); }))
-        state.proxy_error = L"The LAN ranges block the local proxy. Allow " + state.host + L".";
+        state.proxy_error = std::format(L"The LAN ranges block the local proxy. Allow {}.", wstring_view(to_hstring(client)));
 }
 
 static Target read_target(JsonObject const& object) {

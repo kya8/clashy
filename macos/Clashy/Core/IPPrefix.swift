@@ -9,10 +9,6 @@ extension clashy.Prefix {
         guard let parsed = text.withView({ clashy.parse_prefix($0).value }) else { return nil }
         self = parsed
     }
-
-    func contains(_ host: String) -> Bool {
-        host.withView { contains($0) }
-    }
 }
 
 func network_list(_ text: String) -> [String] {

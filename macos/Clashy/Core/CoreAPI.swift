@@ -29,10 +29,11 @@ struct CoreStatus: Decodable {
     }
 
     var ports: ProxyPorts? {
-        let http = http_port == 0 ? mixed_port : http_port
-        let socks = socks_port == 0 ? mixed_port : socks_port
-        guard http != 0 || socks != 0 else { return nil }
-        return ProxyPorts(http: http, socks: socks)
+        guard let mixed = UInt16(exactly: mixed_port), let http = UInt16(exactly: http_port),
+              let socks = UInt16(exactly: socks_port) else { return nil }
+        let ports = clashy.ProxyPorts(CInt(mixed), CInt(http), CInt(socks))
+        guard ports.enabled() else { return nil }
+        return ProxyPorts(http: Int(ports.http), socks: Int(ports.socks))
     }
 
     var local_proxy_host: String? {
@@ -58,11 +59,13 @@ struct CoreStatus: Decodable {
             throw ClashyError("Turn off the system proxy before disabling the last proxy port, or keep a mixed port enabled.")
         }
         guard let host = local_proxy_host else { return }
-        let loopback = host.contains(":") ? "::1" : "127.0.0.1"
-        let allowed = lan_allowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? true
-        let denied = lan_disallowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? false
-        guard allowed && !denied else {
-            let prefix = loopback == "::1" ? "::1/128" : "127.0.0.1/32"
+        func prefixes(_ ranges: [String]?) -> clashy.Prefixes {
+            guard let ranges else { return .init() }
+            return .init(.init(ranges.compactMap(IPPrefix.init)))
+        }
+        let client = host.withView { clashy.local_proxy_client($0) }
+        guard clashy.lan_allows(client, prefixes(lan_allowed_ips), prefixes(lan_disallowed_ips)) else {
+            let prefix = String(client) == "::1" ? "::1/128" : "127.0.0.1/32"
             throw ClashyError("The configured LAN ranges block the system proxy. Allow \(prefix) to use the local listener.")
         }
     }
