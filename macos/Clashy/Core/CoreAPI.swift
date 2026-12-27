@@ -39,6 +39,33 @@ struct CoreStatus: Decodable {
         guard allow_lan == true, let bind_address else { return "127.0.0.1" }
         return clashy.local_proxy_host(std.wstring(bind_address)).value.map { String($0) }
     }
+
+    func validate_listener_overrides(_ overrides: CoreOverrides) throws {
+        let ports = [
+            ("mixed", overrides.mixed_port, mixed_port),
+            ("HTTP", overrides.http_port, http_port),
+            ("SOCKS", overrides.socks_port, socks_port),
+        ]
+        for (label, requested, running) in ports {
+            if let requested, requested != running {
+                throw ClashyError("The Clash core could not apply the \(label) port \(requested). Check the Logs view for details.")
+            }
+        }
+    }
+
+    func validate_local_proxy_access() throws {
+        guard ports != nil else {
+            throw ClashyError("Turn off the system proxy before disabling the last proxy port, or keep a mixed port enabled.")
+        }
+        guard let host = local_proxy_host else { return }
+        let loopback = host.contains(":") ? "::1" : "127.0.0.1"
+        let allowed = lan_allowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? true
+        let denied = lan_disallowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? false
+        guard allowed && !denied else {
+            let prefix = loopback == "::1" ? "::1/128" : "127.0.0.1/32"
+            throw ClashyError("The configured LAN ranges block the system proxy. Allow \(prefix) to use the local listener.")
+        }
+    }
 }
 
 struct ProxyGroup: Identifiable, Equatable {

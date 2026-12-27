@@ -44,20 +44,21 @@ struct AppNotice: Sendable {
 final class AppModel {
     private(set) var saved = SavedState()
     private(set) var phase = CorePhase.stopped
-    private(set) var is_busy = false
+    private var operation: Task<Void, Error>?
+    var is_busy: Bool { operation != nil }
     private(set) var system_proxy_on = false
     private(set) var version: String?
     private(set) var status: CoreStatus?
     private(set) var groups: [ProxyGroup] = []
     private(set) var proxy_targets: [String: ProxyTarget] = [:]
     private(set) var testing_proxies = Set<String>()
-    private var pending_tests: ArraySlice<(name: String, group: ProxyGroup)> = []
-    private var latency_jobs: [String: Task<Void, Never>] = [:]
-    private var groups_revision = 0
+    @ObservationIgnored private var pending_tests: ArraySlice<(name: String, group: ProxyGroup)> = []
+    @ObservationIgnored private var latency_jobs: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var groups_revision = 0
     private(set) var rule_count: Int?
     private(set) var rules_revision = 0
     private(set) var connections: [Connection] = []
-    private var connections_revision = 0
+    @ObservationIgnored private var connections_revision = 0
     private var connection_sample_time: ContinuousClock.Instant?
     private(set) var downloaded: Int64 = 0
     private(set) var uploaded: Int64 = 0
@@ -81,8 +82,10 @@ final class AppModel {
     private let files: AppFiles
     private let system_proxy = SystemProxy()
     private var runtime: Runtime?
-    private var monitor_jobs: [Task<Void, Never>] = []
-    private var auto_refresh_job: Task<Void, Never>?
+    @ObservationIgnored private var monitor_jobs: [Task<Void, Never>] = []
+    @ObservationIgnored private var auto_refresh_job: Task<Void, Never>?
+    @ObservationIgnored private var downloads: [UUID: Task<String, Error>] = [:]
+    @ObservationIgnored private var refreshing_groups = false
     private var shutting_down = false
 
     private struct Runtime {
@@ -122,6 +125,7 @@ final class AppModel {
     }
 
     func launch() async {
+        guard storage_available, !shutting_down else { return }
         if saved.core_was_running, ready_to_start, phase == .stopped {
             await toggle_core()
         }
@@ -131,9 +135,9 @@ final class AppModel {
     func toggle_core() async {
         switch phase {
         case .stopped, .failed:
-            await perform("Couldn’t start the Clash core") { try await start() }
+            await perform("Couldn’t start the Clash core") { [self] in try await start() }
         case .running:
-            await perform("Couldn’t stop the Clash core") {
+            await perform("Couldn’t stop the Clash core") { [self] in
                 try await stop(restore_proxy: settings.restore_proxy_on_stop)
             }
         case .starting, .stopping:
@@ -142,13 +146,13 @@ final class AppModel {
     }
 
     func toggle_system_proxy() async {
-        await perform("Couldn’t change the system proxy") {
+        await perform("Couldn’t change the system proxy") { [self] in
             try await change_system_proxy(!system_proxy_on)
         }
     }
 
     func set_system_proxy(_ enabled: Bool) async throws {
-        try await run_exclusively { try await change_system_proxy(enabled) }
+        try await run_exclusively { [self] in try await change_system_proxy(enabled) }
     }
 
     private func change_system_proxy(_ enabled: Bool) async throws {
@@ -172,8 +176,16 @@ final class AppModel {
     func shutdown(confirm_quit: (AppNotice) -> Bool) async -> Bool {
         shutting_down = true
         auto_refresh_job?.cancel()
+        for task in downloads.values { task.cancel() }
+        if phase == .starting { operation?.cancel() }
+        // Let a live configuration transaction or an unexpected exit finish recovery.
+        await wait_until_idle()
+        if phase == .stopping {
+            for await phase in Observations({ self.phase }) where phase != .stopping { break }
+        }
         if settings.restore_proxy_on_stop {
             do {
+                defer { system_proxy_on = system_proxy.has_pending_changes }
                 try await system_proxy.restore_on_quit()
             } catch {
                 let warning = AppNotice(
@@ -187,10 +199,6 @@ final class AppModel {
                 }
             }
         }
-        // A user-initiated stop may already be waiting for the core to exit.
-        if phase == .stopping {
-            for await phase in Observations({ self.phase }) where phase != .stopping { break }
-        }
         let was_running = has_live_core && runtime?.process.is_running == true
         await stop_core()
         system_proxy.release_authorization()
@@ -198,7 +206,7 @@ final class AppModel {
             var next = saved
             next.core_was_running = was_running
             do { try commit(next) } catch {
-                NSLog("Couldn’t save the core state on quit. %@", error.localizedDescription)
+                record("Couldn’t save the core state on quit. " + error.localizedDescription)
             }
         }
         return true
@@ -247,7 +255,7 @@ final class AppModel {
     }
 
     func save_overrides(_ overrides: CoreOverrides) async -> Bool {
-        await perform("Couldn’t apply Clash settings") {
+        await perform("Couldn’t apply Clash settings") { [self] in
             try await apply_overrides(overrides)
         }
     }
@@ -258,7 +266,7 @@ final class AppModel {
     }
 
     func set_routing_mode(_ mode: RoutingMode) async throws {
-        try await run_exclusively {
+        try await run_exclusively { [self] in
             var overrides = settings.overrides
             overrides.mode = mode
             try await apply_overrides(overrides)
@@ -266,15 +274,16 @@ final class AppModel {
     }
 
     private func apply_overrides(_ overrides: CoreOverrides) async throws {
-        var mode_only = settings.overrides
-        mode_only.mode = overrides.mode
+        let change = overrides.change(from: settings.overrides)
+        let reapply_mode = has_live_core && overrides.mode != nil && status?.mode != overrides.mode
+        guard change != .unchanged || reapply_mode else { return }
         var candidate = saved
         candidate.settings.overrides = overrides
-        try await apply(candidate, mode_change: overrides == mode_only ? overrides.mode : nil)
+        try await apply(candidate, mode_change: change == .reload ? nil : overrides.mode)
     }
 
     func save_proxy_bypasses(_ bypasses: [String]) async -> Bool {
-        await perform("Couldn’t apply system proxy bypasses") {
+        await perform("Couldn’t apply system proxy bypasses") { [self] in
             try ProxyBypasses.validate(bypasses)
             guard bypasses != settings.bypasses else { return }
             let previous = settings.bypasses
@@ -301,7 +310,7 @@ final class AppModel {
     }
 
     func save_overwrite(_ overwrite: ConfigOverwrite) async -> Bool {
-        await perform("Couldn’t save the overwrite") {
+        await perform("Couldn’t save the overwrite") { [self] in
             var candidate = saved
             try candidate.save_overwrite(overwrite)
             try await apply_overwrite_changes(candidate)
@@ -309,7 +318,7 @@ final class AppModel {
     }
 
     func delete_overwrite(_ id: UUID) async {
-        await perform("Couldn’t remove the overwrite") {
+        await perform("Couldn’t remove the overwrite") { [self] in
             var candidate = saved
             candidate.delete_overwrite(id)
             try await apply_overwrite_changes(candidate)
@@ -327,7 +336,7 @@ final class AppModel {
 
     func save_subscription(id: UUID?, name: String, link: String, refresh_interval_hours: Int,
                            overwrites: Set<UUID>) async -> Bool {
-        await perform("Couldn’t save the subscription") {
+        await perform("Couldn’t save the subscription") { [self] in
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw ClashyError("Enter a name for the subscription.") }
             guard refresh_interval_hours >= 0 else { throw ClashyError("Enter a nonnegative refresh interval.") }
@@ -336,12 +345,13 @@ final class AppModel {
             }
             let url = try SubscriptionDownload.url(from: link)
             let old = saved.subscriptions.first(where: { $0.id == id })
+            if id != nil && old == nil { throw ClashyError("Select a subscription first.") }
             if var edited = old, edited.url == url {
                 edited.name = name
                 edited.refresh_interval_hours = refresh_interval_hours
                 edited.overwrites = overwrites
                 var candidate = saved
-                candidate.subscriptions = candidate.subscriptions.map { $0.id == id ? edited : $0 }
+                candidate.install(edited)
                 try await apply_overwrite_changes(candidate)
                 return
             }
@@ -354,7 +364,7 @@ final class AppModel {
     }
 
     func duplicate_subscription(_ id: UUID) async {
-        await perform("Couldn’t duplicate the subscription") {
+        await perform("Couldn’t duplicate the subscription") { [self] in
             guard let original = saved.subscriptions.first(where: { $0.id == id }) else { return }
             var copy = original
             copy.id = UUID()
@@ -362,9 +372,9 @@ final class AppModel {
             copy.name += " copy"
             var candidate = saved
             candidate.subscriptions.append(copy)
-            try FileManager.default.copyItem(at: files.cache(original), to: files.cache(copy))
+            try await files.copy_cache(from: original, to: copy)
             do {
-                try commit(candidate)
+                try commit_configuration(candidate)
             } catch {
                 files.cleanup(copy)
                 throw error
@@ -383,12 +393,21 @@ final class AppModel {
     }
 
     private func fetch_subscription(_ url: URL) async throws -> String {
-        try await SubscriptionDownload.fetch(url, directly: settings.fetch_subscriptions_directly == true)
+        guard !shutting_down else { throw CancellationError() }
+        let id = UUID()
+        let direct = settings.fetch_subscriptions_directly == true
+        let task = Task { try await SubscriptionDownload.fetch(url, directly: direct) }
+        downloads[id] = task
+        defer { downloads[id] = nil }
+        let yaml = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        guard !shutting_down else { throw CancellationError() }
+        try Task.checkCancellation()
+        return yaml
     }
 
     func refresh_subscription(_ subscription: Subscription) async {
         guard !refreshing_all else { return }
-        await perform("Couldn’t refresh the subscription") {
+        await perform("Couldn’t refresh the subscription") { [self] in
             guard let old = saved.subscriptions.first(where: { $0.id == subscription.id }) else { return }
             let yaml = try await fetch_subscription(old.url)
             try await install_refresh(old, yaml: yaml)
@@ -422,13 +441,15 @@ final class AppModel {
             for await (revision, result) in group {
                 guard !shutting_down, !Task.isCancelled else { group.cancelAll(); return }
                 enqueue()
-                do { try await wait_until_idle() } catch { group.cancelAll(); return }
+                await wait_until_idle()
+                guard !shutting_down, !Task.isCancelled else { group.cancelAll(); return }
                 // A URL edit or removal invalidates the download. Preserve other edits.
                 guard let current = saved.subscriptions.first(where: { $0.revision == revision }) else { continue }
                 do {
                     let yaml = try result.get()
-                    try await run_exclusively { try await install_refresh(current, yaml: yaml) }
+                    try await run_exclusively { [self] in try await install_refresh(current, yaml: yaml) }
                 } catch {
+                    record("Refresh failed for " + current.name + ". " + error.localizedDescription)
                     failures.append("“\(current.name)” — \(error.localizedDescription)")
                 }
             }
@@ -438,12 +459,8 @@ final class AppModel {
         }
     }
 
-    private func wait_until_idle() async throws {
-        while is_busy {
-            try Task.checkCancellation()
-            for await busy in Observations({ self.is_busy }) where !busy { break }
-        }
-        try Task.checkCancellation()
+    private func wait_until_idle() async {
+        while let operation { _ = await operation.result }
     }
 
     private func install_refresh(_ old: Subscription, yaml: String) async throws {
@@ -474,15 +491,16 @@ final class AppModel {
                 // Fetch without blocking user actions. Subscription edits cancel this job.
                 guard let self else { return }
                 let yaml = try await self.fetch_subscription(subscription.url)
-                try await self.wait_until_idle()
+                await self.wait_until_idle()
+                try Task.checkCancellation()
+                guard !self.shutting_down else { return }
 
                 // Keep the transaction independent of the refresh schedule.
                 self.auto_refresh_job = nil
-                self.is_busy = true
-                defer { self.is_busy = false }
-                try await self.install_refresh(subscription, yaml: yaml)
+                try await self.run_exclusively { try await self.install_refresh(subscription, yaml: yaml) }
             } catch {
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !self.shutting_down, !Task.isCancelled else { return }
+                self.record("Refresh failed for " + subscription.name + ". " + error.localizedDescription)
                 self.refresh_failures[subscription.revision] = (.now, error.localizedDescription)
                 self.notice_channel.continuation.yield(AppNotice(
                     title: "Auto-refresh failed",
@@ -495,7 +513,7 @@ final class AppModel {
     }
 
     func activate_subscription(_ id: UUID) async {
-        await perform("Couldn’t activate the subscription") {
+        await perform("Couldn’t activate the subscription") { [self] in
             guard saved.subscriptions.contains(where: { $0.id == id }), saved.active_id != id else { return }
             var candidate = saved
             candidate.active_id = id
@@ -504,12 +522,11 @@ final class AppModel {
     }
 
     func delete_subscription(_ id: UUID) async {
-        await perform("Couldn’t remove the subscription") {
+        await perform("Couldn’t remove the subscription") { [self] in
             guard let old = saved.subscriptions.first(where: { $0.id == id }) else { return }
             var candidate = saved
-            candidate.subscriptions.removeAll { $0.id == id }
-            if candidate.active_id == id {
-                candidate.active_id = candidate.subscriptions.first?.id
+            candidate.remove_subscription(id)
+            if saved.active_id == id {
                 if candidate.active_id == nil {
                     try await stop(restore_proxy: true)
                     try commit_configuration(candidate)
@@ -524,19 +541,31 @@ final class AppModel {
     }
 
     func choose_proxy(_ proxy: String, group: ProxyGroup) async {
-        guard group.is_selector, group.now != proxy else { return }
-        await perform("Couldn’t change the selected proxy") {
-            guard let runtime, has_live_core,
-                  let active = saved.subscriptions.firstIndex(where: { $0.id == saved.active_id }) else { return }
+        guard has_live_core, group.is_selector, group.now != proxy else { return }
+        await perform("Couldn’t change the selected proxy") { [self] in
+            guard let runtime, let active = saved.subscriptions.firstIndex(where: { $0.id == saved.active_id }),
+                  let index = groups.firstIndex(where: { $0.id == group.id }),
+                  groups[index].is_selector, groups[index].all.contains(proxy) else {
+                throw ClashyError("This proxy is no longer available. Refresh the group and try again.")
+            }
+            let previous = groups[index].now
+            groups_revision += 1
             try await runtime.api.select(proxy, in: group.name)
             guard self.runtime?.process === runtime.process else { return }
-            groups_revision += 1
-            if let index = groups.firstIndex(where: { $0.id == group.id }) {
-                groups[index].now = proxy
-            }
             var candidate = saved
             candidate.subscriptions[active].proxy_selections[group.name] = proxy
-            try commit(candidate)
+            do {
+                try commit(candidate)
+                groups[index].now = proxy
+            } catch {
+                if let previous {
+                    do { try await runtime.api.select(previous, in: group.name) }
+                    catch let rollback {
+                        throw ClashyError("\(error.localizedDescription) Restoring the previous selection also failed. \(rollback.localizedDescription)")
+                    }
+                }
+                throw error
+            }
         }
     }
 
@@ -579,8 +608,9 @@ final class AppModel {
     }
 
     func close_connection(_ id: String) async {
-        guard let runtime, has_live_core else { return }
+        guard let runtime, has_live_core, !shutting_down else { return }
         do {
+            guard !id.isEmpty else { throw ClashyError("Invalid connection ID.") }
             try await runtime.api.close(id)
             guard self.runtime?.process === runtime.process else { return }
             connections_revision += 1
@@ -592,7 +622,7 @@ final class AppModel {
 
     func close_filtered_connections(_ ids: Set<Connection.ID>) async -> Bool {
         guard let runtime, has_live_core, !ids.isEmpty else { return false }
-        return await perform("Couldn’t close all matching connections") {
+        return await perform("Couldn’t close all matching connections") { [self] in
             var closed = Set<Connection.ID>()
             defer {
                 if self.runtime?.process === runtime.process, !closed.isEmpty {
@@ -601,6 +631,8 @@ final class AppModel {
                 }
             }
             for id in ids {
+                guard !shutting_down else { return }
+                guard !id.isEmpty else { throw ClashyError("Invalid connection ID.") }
                 try await runtime.api.close(id)
                 closed.insert(id)
             }
@@ -609,7 +641,7 @@ final class AppModel {
 
     func close_all_connections() async -> Bool {
         guard let runtime, has_live_core, !connections.isEmpty else { return false }
-        return await perform("Couldn’t close all connections") {
+        return await perform("Couldn’t close all connections") { [self] in
             try await runtime.api.close_all_connections()
             guard self.runtime?.process === runtime.process else { return }
             connections_revision += 1
@@ -618,8 +650,20 @@ final class AppModel {
         }
     }
 
-    func refresh_groups(restoring_selections: Bool = false) async {
-        guard let runtime, has_live_core, !is_busy || restoring_selections else { return }
+    func refresh_groups() async {
+        guard !is_busy, !refreshing_groups, !shutting_down else { return }
+        refreshing_groups = true
+        defer { refreshing_groups = false }
+        await refresh_groups(restoring_selections: false)
+    }
+
+    private func refresh_groups(restoring_selections: Bool) async {
+        guard let runtime, has_live_core else { return }
+        if shutting_down {
+            groups = []
+            proxy_targets = [:]
+            return
+        }
         groups_revision += 1
         let revision = groups_revision
         do {
@@ -627,6 +671,7 @@ final class AppModel {
             var updated = next.groups
             if restoring_selections, let choices = saved.active?.proxy_selections, !choices.isEmpty {
                 for index in updated.indices {
+                    if shutting_down || Task.isCancelled { break }
                     let group = updated[index]
                     guard group.is_selector, let target = choices[group.name],
                           target != group.now, group.all.contains(target) else { continue }
@@ -643,7 +688,13 @@ final class AppModel {
             if groups != updated { groups = updated }
             if proxy_targets != next.targets { proxy_targets = next.targets }
         } catch {
-            if !Task.isCancelled, self.runtime?.process === runtime.process { live_error = error.localizedDescription }
+            guard !Task.isCancelled, self.runtime?.process === runtime.process, revision == groups_revision else { return }
+            // Only an ordinary poll can reuse this controller’s previous catalog.
+            if restoring_selections {
+                groups = []
+                proxy_targets = [:]
+            }
+            live_error = error.localizedDescription
         }
     }
 
@@ -695,43 +746,31 @@ final class AppModel {
 
     private func install_subscription(_ next: Subscription, yaml: String, replacing old: Subscription?) async throws {
         var candidate = saved
-        if let old, let index = candidate.subscriptions.firstIndex(where: { $0.id == old.id }) {
-            candidate.subscriptions[index] = next
-        } else {
-            candidate.subscriptions.append(next)
-        }
-        if candidate.active_id == nil { candidate.active_id = next.id }
-        try Data(yaml.utf8).write(to: files.cache(next), options: .atomic)
+        candidate.install(next)
+        try await files.cache(yaml, for: next)
         do {
             if candidate.active_id == next.id {
                 try await apply(candidate, upstream: yaml)
             } else {
-                try commit(candidate)
+                try commit_configuration(candidate)
             }
         } catch {
             files.cleanup(next)
             throw error
         }
         if let old { files.cleanup(old) }
+        record("Saved subscription " + next.name)
     }
 
-    private func compile(_ proposed: SavedState, upstream: String? = nil, port: UInt16, secret: String) async throws -> String {
-        let raw: String
-        if let upstream {
-            raw = upstream
-        } else if let active = proposed.active {
-            raw = try String(contentsOf: files.cache(active), encoding: .utf8)
-        } else {
-            raw = #"rules: ["MATCH,DIRECT"]"#
+    private func check_runtime(_ expected: Runtime) throws {
+        guard runtime?.process === expected.process, expected.process.is_running else {
+            throw ClashyError("The Clash core stopped during the update.")
         }
-        let request = ConfigRequest(upstream: raw, overwrites: proposed.active_overwrites,
-                                    overrides: proposed.settings.overrides, controller_port: port, secret: secret)
-        return try await CoreProcess.compile(request, using: files)
     }
 
     private func apply(_ candidate: SavedState, upstream: String? = nil, mode_change: RoutingMode? = nil) async throws {
         guard let runtime else {
-            _ = try await compile(candidate, upstream: upstream, port: 1, secret: "")
+            _ = try await files.compile(candidate, upstream: upstream, port: 1, secret: "")
             try commit_configuration(candidate)
             return
         }
@@ -739,55 +778,57 @@ final class AppModel {
         if let mode_change {
             yaml = try await Configuration.setting_mode(mode_change, in: runtime.yaml)
         } else {
-            yaml = try await compile(candidate, upstream: upstream, port: runtime.api.port, secret: runtime.api.secret)
+            yaml = try await files.compile(candidate, upstream: upstream, port: runtime.api.port, secret: runtime.api.secret)
         }
-        guard self.runtime?.process === runtime.process else { throw ClashyError("The Clash core stopped during the update.") }
+        try check_runtime(runtime)
         let old_status = status
-        let proxy_was_enabled = system_proxy_on
-        var did_touch_proxy = false
+        var changed_proxy = false
         do {
             // A full reload can reset manual proxy selections.
             if let mode_change {
                 try await runtime.api.set_mode(mode_change)
             } else {
                 cancel_latency_tests()
+                groups_revision += 1
                 try await runtime.api.reload(yaml)
             }
             let current = try await runtime.api.status()
-            guard self.runtime?.process === runtime.process else { throw ClashyError("The Clash core stopped during the update.") }
+            try check_runtime(runtime)
             if let mode_change, current.mode != mode_change { throw ClashyError("The Clash core did not apply the routing mode.") }
-            try validate_listener_overrides(candidate.settings.overrides, current)
-            if proxy_was_enabled { try validate_local_proxy_access(current) }
-            if proxy_was_enabled && (
+            try current.validate_listener_overrides(candidate.settings.overrides)
+            if system_proxy_on { try current.validate_local_proxy_access() }
+            if system_proxy_on && (
                 current.ports != old_status?.ports ||
                 current.authentication != old_status?.authentication ||
                 current.local_proxy_host != old_status?.local_proxy_host
             ) {
-                did_touch_proxy = true
+                changed_proxy = true
                 try await restore_system_proxy()
                 try await enable_system_proxy(current)
             }
-            try Data(yaml.utf8).write(to: files.config, options: .atomic)
-            try commit_configuration(candidate)
+            try await files.write_config(yaml)
+            // Only undo a successful atomic replacement. Disk errors must not
+            // prevent the outer transaction from restoring the live proxy.
+            do {
+                try check_runtime(runtime)
+                try commit_configuration(candidate)
+            } catch {
+                try await files.write_config(runtime.yaml)
+                throw error
+            }
             self.runtime?.yaml = yaml
             status = current
-            if mode_change != nil { return }
+            if let mode_change {
+                record("Routing mode changed to " + mode_change.title)
+                return
+            }
             invalidate_rules()
             await refresh_groups(restoring_selections: true)
         } catch {
             guard self.runtime?.process === runtime.process else { throw error }
             do {
-                if did_touch_proxy { try await restore_system_proxy() }
-                if mode_change != nil, let old_status {
-                    try await runtime.api.set_mode(old_status.mode)
-                } else {
-                    try await runtime.api.reload(runtime.yaml)
-                }
-                status = try await runtime.api.status()
-                invalidate_rules()
-                try Data(runtime.yaml.utf8).write(to: files.config, options: .atomic)
-                if mode_change == nil { await refresh_groups(restoring_selections: true) }
-                if did_touch_proxy, proxy_was_enabled, let status { try await enable_system_proxy(status) }
+                let previous_mode = mode_change == nil ? nil : old_status?.mode
+                try await restore_configuration(runtime, previous_mode: previous_mode, restore_proxy: changed_proxy)
             } catch let rollback {
                 throw ClashyError("\(error.localizedDescription) Restoring the previous configuration also failed. \(rollback.localizedDescription)")
             }
@@ -795,19 +836,41 @@ final class AppModel {
         }
     }
 
+    // Replay the accepted bytes. Recompiling could run nondeterministic scripts again.
+    private func restore_configuration(_ running: Runtime, previous_mode: RoutingMode?, restore_proxy: Bool) async throws {
+        if let previous_mode {
+            try await running.api.set_mode(previous_mode)
+        } else {
+            try await running.api.reload(running.yaml)
+        }
+        let restored = try await running.api.status()
+        try check_runtime(running)
+        status = restored
+        if restore_proxy {
+            try await restore_system_proxy()
+            try await enable_system_proxy(restored)
+        }
+        if previous_mode == nil {
+            invalidate_rules()
+            await refresh_groups(restoring_selections: true)
+        }
+    }
+
     private func start() async throws {
-        guard let binary = core_path, saved.active != nil else {
+        guard let binary = core_path, let active = saved.active else {
             throw ClashyError("Choose a Clash core executable and add a subscription to get started.")
         }
         phase = .starting
         live_error = nil
+        record("Starting Clash with " + active.name)
         do {
             let reserved_port = try LoopbackPort()
             let port = reserved_port.number
             let secret = UUID().uuidString + UUID().uuidString
-            let yaml = try await compile(saved, port: port, secret: secret)
-            guard phase == .starting else { return }
-            try Data(yaml.utf8).write(to: files.config, options: .atomic)
+            let yaml = try await files.compile(saved, port: port, secret: secret)
+            guard !shutting_down else { throw CancellationError() }
+            try await files.write_config(yaml)
+            guard !shutting_down else { throw CancellationError() }
             try reserved_port.release()
             let startup_time = Date.now
             let process = try CoreProcess(binary: binary, files: files, log: log) { [weak self] process in
@@ -818,19 +881,19 @@ final class AppModel {
             runtime = Runtime(process: process, api: api, yaml: yaml)
             let deadline = ContinuousClock.now + .seconds(45)
             var handshake: CoreVersion?
-            while phase == .starting, process.is_running, ContinuousClock.now < deadline {
+            while !shutting_down, process.is_running, ContinuousClock.now < deadline {
                 handshake = try? await api.version()
                 if handshake != nil { break }
                 try await Task.sleep(for: .milliseconds(250))
             }
-            guard phase == .starting else { return }
+            guard !shutting_down else { throw CancellationError() }
             guard let handshake, process.is_running else {
                 let last = log.entries.last(where: { $0.time >= startup_time })?.message
                 throw ClashyError(last ?? "The Clash core did not open its local controller. Check the Logs view for details.")
             }
             let current = try await api.status()
-            guard phase == .starting else { return }
-            try validate_listener_overrides(settings.overrides, current)
+            guard !shutting_down else { throw CancellationError() }
+            try current.validate_listener_overrides(settings.overrides)
             guard process.is_running else { throw ClashyError("The Clash core exited during startup.") }
             version = handshake.version
             status = current
@@ -842,8 +905,8 @@ final class AppModel {
                 do { try await enable_system_proxy(current) } catch { present("Couldn’t enable the system proxy", error) }
             }
         } catch {
-            guard phase == .starting else { return }
             await stop_core()
+            if shutting_down { return }
             phase = .failed
             throw error
         }
@@ -852,6 +915,7 @@ final class AppModel {
     private func stop(restore_proxy: Bool) async throws {
         if restore_proxy && system_proxy_on { try await restore_system_proxy() }
         await stop_core()
+        record("Stopped Clash")
     }
 
     private func stop_core() async {
@@ -881,21 +945,7 @@ final class AppModel {
         live_error = nil
     }
 
-    private func validate_listener_overrides(_ overrides: CoreOverrides, _ current: CoreStatus) throws {
-        let ports = [
-            ("mixed", overrides.mixed_port, current.mixed_port),
-            ("HTTP", overrides.http_port, current.http_port),
-            ("SOCKS", overrides.socks_port, current.socks_port),
-        ]
-        for (label, requested, running) in ports {
-            if let requested, requested != running {
-                throw ClashyError("The Clash core could not apply the \(label) port \(requested). Check the Logs view for details.")
-            }
-        }
-    }
-
     private func enable_system_proxy(_ status: CoreStatus, bypasses: [String]? = nil) async throws {
-        guard !shutting_down else { throw CancellationError() }
         guard let process = runtime?.process, process.is_running else {
             throw ClashyError("Start the Clash core before enabling the system proxy.")
         }
@@ -908,7 +958,7 @@ final class AppModel {
         guard status.authentication?.isEmpty != false else {
             throw ClashyError("The configured local proxy requires authentication. Remove that requirement or configure the system proxy manually.")
         }
-        try validate_local_proxy_access(status)
+        try status.validate_local_proxy_access()
         defer { system_proxy_on = system_proxy.has_pending_changes }
         do {
             try await system_proxy.enable(ports, host: host, bypasses: bypasses ?? settings.bypasses)
@@ -916,27 +966,12 @@ final class AppModel {
                 throw ClashyError("The Clash core stopped while enabling the system proxy.")
             }
         } catch {
-            if !shutting_down { try? await system_proxy.restore() }
+            try? await system_proxy.restore()
             throw error
         }
     }
 
-    private func validate_local_proxy_access(_ status: CoreStatus) throws {
-        guard status.ports != nil else {
-            throw ClashyError("Turn off the system proxy before disabling the last proxy port, or keep a mixed port enabled.")
-        }
-        guard let host = status.local_proxy_host else { return }
-        let loopback = host.contains(":") ? "::1" : "127.0.0.1"
-        let allowed = status.lan_allowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? true
-        let denied = status.lan_disallowed_ips?.contains { IPPrefix($0)?.contains(loopback) == true } ?? false
-        guard allowed && !denied else {
-            let prefix = loopback == "::1" ? "::1/128" : "127.0.0.1/32"
-            throw ClashyError("The configured LAN ranges block the system proxy. Allow \(prefix) to use the local listener.")
-        }
-    }
-
     private func restore_system_proxy() async throws {
-        guard !shutting_down else { throw CancellationError() }
         defer { system_proxy_on = system_proxy.has_pending_changes }
         try await system_proxy.restore()
     }
@@ -944,9 +979,9 @@ final class AppModel {
     private func core_exited(_ process: CoreProcess) async {
         guard has_live_core, runtime?.process === process else { return }
         detach()
-        try? FileManager.default.removeItem(at: files.config)
         phase = .stopping
-        while is_busy { try? await Task.sleep(for: .milliseconds(50)) }
+        await wait_until_idle()
+        try? FileManager.default.removeItem(at: files.config)
         defer { phase = .failed }
         guard !shutting_down else { return }
         do {
@@ -1026,24 +1061,38 @@ final class AppModel {
         }
     }
 
-    private func run_exclusively(_ work: () async throws -> Void) async throws {
+    // Once the controller can have accepted a mutation, the caller (including
+    // a Shortcut) must not cancel its commit or the requests that undo it.
+    private func run_exclusively(_ work: @escaping @MainActor () async throws -> Void) async throws {
         guard storage_available else { throw ClashyError("Clashy’s data is unavailable.") }
         guard !is_busy, !shutting_down else { throw ClashyError("Clashy is busy. Try again in a moment.") }
-        is_busy = true
-        defer { is_busy = false }
-        try await work()
+        try Task.checkCancellation()
+        let task = Task { @MainActor in
+            defer { operation = nil }
+            guard !shutting_down else { throw CancellationError() }
+            do { try await work() } catch {
+                if !shutting_down { record(error.localizedDescription) }
+                throw error
+            }
+        }
+        operation = task
+        try await task.value
     }
 
     @discardableResult
-    private func perform(_ title: String, _ work: () async throws -> Void) async -> Bool {
+    private func perform(_ title: String, _ work: @escaping @MainActor () async throws -> Void) async -> Bool {
         guard !is_busy, !shutting_down, storage_available else { return false }
         do {
             try await run_exclusively(work)
             return true
         } catch {
-            present(title, error)
+            if !shutting_down { present(title, error) }
             return false
         }
+    }
+
+    private func record(_ line: String) {
+        log.append([LogEntry(output: line)])
     }
 
     private func present(_ title: String, _ error: Error) {

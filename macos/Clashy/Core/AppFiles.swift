@@ -131,7 +131,7 @@ extension Subscription {
     }
 }
 
-struct SavedState: Codable {
+struct SavedState: Codable, Equatable {
     var settings = Preferences()
     var core_was_running = false
     var subscriptions: [Subscription] = []
@@ -157,11 +157,7 @@ struct SavedState: Codable {
         subscriptions = try values.decode([Subscription].self, forKey: .subscriptions)
         active_id = try values.decodeIfPresent(UUID.self, forKey: .active_id)
         if let stored = try values.decodeIfPresent([ConfigOverwrite].self, forKey: .overwrites) {
-            overwrites = stored.sorted(by: ConfigOverwrite.runs_before)
-            let assignable = assignable_overwrite_ids
-            for index in subscriptions.indices {
-                subscriptions[index].overwrites.formIntersection(assignable)
-            }
+            overwrites = stored
         } else {
             // The old editor kept both buffers but only ran the selected format.
             enum Legacy: CodingKey { case overwrite_mode, overwrite_script, overwrite_overlay }
@@ -173,8 +169,13 @@ struct SavedState: Codable {
             for (format, source) in [(OverwriteMode.yaml, yaml), (.javascript, script)] {
                 guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
                 let name = format == mode ? "Default" : "Previous \(format.title)"
-                try save_overwrite(ConfigOverwrite(name: name, is_global: format == mode, mode: format, source: source))
+                overwrites.append(ConfigOverwrite(name: name, is_global: format == mode, mode: format, source: source))
             }
+        }
+        overwrites.sort(by: ConfigOverwrite.runs_before)
+        let assignable = assignable_overwrite_ids
+        for index in subscriptions.indices {
+            subscriptions[index].overwrites.formIntersection(assignable)
         }
     }
 
@@ -198,6 +199,20 @@ struct SavedState: Codable {
 
     private mutating func unassign(_ id: UUID) {
         for index in subscriptions.indices { subscriptions[index].overwrites.remove(id) }
+    }
+
+    mutating func install(_ item: Subscription) {
+        if let index = subscriptions.firstIndex(where: { $0.id == item.id }) {
+            subscriptions[index] = item
+        } else {
+            subscriptions.append(item)
+        }
+        if active_id == nil { active_id = item.id }
+    }
+
+    mutating func remove_subscription(_ id: UUID) {
+        subscriptions.removeAll { $0.id == id }
+        if active_id == id { active_id = subscriptions.first?.id }
     }
 }
 
@@ -242,6 +257,36 @@ struct AppFiles: Sendable {
 
     func cleanup(_ subscription: Subscription) {
         try? FileManager.default.removeItem(at: cache(subscription))
+    }
+
+    @concurrent func cache(_ yaml: String, for subscription: Subscription) async throws {
+        try Data(yaml.utf8).write(to: cache(subscription), options: .atomic)
+    }
+
+    @concurrent func copy_cache(from original: Subscription, to copy: Subscription) async throws {
+        try FileManager.default.copyItem(at: cache(original), to: cache(copy))
+    }
+
+    @concurrent func write_config(_ yaml: String) async throws {
+        try Data(yaml.utf8).write(to: config, options: .atomic)
+    }
+
+    @concurrent func compile(_ state: SavedState, upstream: String? = nil, port: UInt16, secret: String) async throws -> String {
+        let raw: String
+        if let upstream {
+            raw = upstream
+        } else if let active = state.active {
+            let data = try Data(contentsOf: cache(active))
+            guard let text = String(data: data, encoding: .utf8) else {
+                throw ClashyError("The subscription must contain UTF-8 YAML.")
+            }
+            raw = text
+        } else {
+            raw = #"rules: ["MATCH,DIRECT"]"#
+        }
+        let request = ConfigRequest(upstream: raw, overwrites: state.active_overwrites,
+                                    overrides: state.settings.overrides, controller_port: port, secret: secret)
+        return try await CoreProcess.compile(request, using: self)
     }
 }
 
