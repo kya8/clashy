@@ -89,6 +89,7 @@ struct Preferences: Codable, Equatable {
     var hide_dock_when_closed = true
     var launch_minimized: Bool?
     var enable_proxy_on_start = false
+    var enable_tun_on_start: Bool?
     var fetch_subscriptions_directly: Bool?
     private var restore_proxy_on_quit: Bool?
     var restore_proxy_on_stop: Bool {

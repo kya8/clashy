@@ -32,7 +32,7 @@ enum CorePhase: String {
 
 struct AppNotice: Sendable {
     enum Kind: Sendable {
-        case alert, refresh(UUID), core_exit
+        case alert, refresh(UUID), core_exit, tun_failure
     }
 
     let title: String
@@ -47,6 +47,16 @@ final class AppModel {
     private var operation: Task<Void, Error>?
     var is_busy: Bool { operation != nil }
     private(set) var system_proxy_on = false
+    private(set) var tun_phase = TunPhase.off
+    private(set) var tun_error: String?
+    var tun_action: String {
+        switch tun_phase {
+        case .on: "Turn Off TUN"
+        case .off: "Turn On TUN"
+        case .starting: "Starting TUN…"
+        case .stopping: "Stopping TUN…"
+        }
+    }
     private(set) var version: String?
     private(set) var status: CoreStatus?
     private(set) var groups: [ProxyGroup] = []
@@ -77,6 +87,7 @@ final class AppModel {
         }
     }
     private let notice_channel = AsyncStream.makeStream(of: AppNotice.self)
+    private var pending_tun_notice: AppNotice?
     var notices: AsyncStream<AppNotice> { notice_channel.stream }
 
     private let files: AppFiles
@@ -86,11 +97,14 @@ final class AppModel {
     @ObservationIgnored private var auto_refresh_job: Task<Void, Never>?
     @ObservationIgnored private var downloads: [UUID: Task<String, Error>] = [:]
     @ObservationIgnored private var refreshing_groups = false
+    @ObservationIgnored private var replacing_core = false
     private var shutting_down = false
 
     private struct Runtime {
         let process: CoreProcess
         let api: CoreAPI
+        var tunnel: TunSession?
+        // Always descriptor-free, even when TUN is active.
         var yaml: String
     }
 
@@ -168,8 +182,53 @@ final class AppModel {
     }
 
     func manage_proxy_helper(_ action: ProxyHelperAction) async {
-        await perform("Couldn’t \(action.rawValue) the proxy helper") {
+        await perform("Couldn’t \(action.rawValue) the proxy helper") { [self] in
+            guard tun_phase == .off else { throw ClashyError("Turn off TUN before changing the helper.") }
             try await ProxyHelperInstaller.shared.perform(action)
+        }
+    }
+
+    func set_tun(_ enabled: Bool) async {
+        await perform("Couldn’t change TUN") { [self] in
+            guard has_live_core, let runtime, enabled != (runtime.tunnel != nil) else { return }
+            tun_error = nil
+            if !enabled {
+                try await disable_tun(runtime)
+                return
+            }
+            let installed = ProxyHelperInstallation.current
+            if installed?.supports_tun != true || installed?.is_compatible != true {
+                guard ProxyHelperInstaller.script_url != nil else {
+                    throw ClashyError("TUN requires a signed Clashy build that includes the privileged helper.")
+                }
+                let action = installed == nil ? ProxyHelperAction.install : .update
+                let alert = NSAlert()
+                alert.icon = settings.icon.image
+                alert.messageText = action == .install ? "Install the privileged helper?" : "Update the privileged helper?"
+                alert.informativeText = "Clashy needs administrator approval to set up the helper for TUN. The Clash core will keep running under your account."
+                alert.addButton(withTitle: action == .install ? "Install…" : "Update…")
+                alert.addButton(withTitle: "Cancel")
+                NSApp.activate()
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                try await ProxyHelperInstaller.shared.perform(action)
+                guard ProxyHelperInstallation.current?.supports_tun == true else { return }
+            }
+            try check_runtime(runtime)
+            // Reserve while the current proxy still works. An unavailable
+            // helper should not interrupt existing connections.
+            let tunnel = try await reserve_tun()
+            do { try check_runtime(runtime) }
+            catch {
+                try? tunnel.1.close()
+                await release_tun(tunnel.0)
+                throw error
+            }
+            await stop_core(replacing: true)
+            do {
+                try await relaunch(runtime, tunnel: tunnel)
+            } catch {
+                try await recover_proxy(runtime, after: error)
+            }
         }
     }
 
@@ -194,12 +253,21 @@ final class AppModel {
                 )
                 if !confirm_quit(warning) {
                     shutting_down = false
+                    replacing_core = false
                     schedule_auto_refresh()
+                    // Exit and XPC callbacks intentionally skip recovery during
+                    // shutdown. A canceled quit must account for those events.
+                    if let runtime, !runtime.process.is_running {
+                        await core_exited(runtime.process)
+                    } else if let session = runtime?.tunnel, session.lost {
+                        await tunnel_lost(session.id)
+                    }
                     return false
                 }
             }
         }
-        let was_running = has_live_core && runtime?.process.is_running == true
+        // Replacing a live core doesn't express an intent to stop at login.
+        let was_running = replacing_core || (has_live_core && runtime?.process.is_running == true)
         await stop_core()
         system_proxy.release_authorization()
         if storage_available, saved.core_was_running != was_running {
@@ -782,6 +850,8 @@ final class AppModel {
         }
         try check_runtime(runtime)
         let old_status = status
+        var expected = runtime
+        var restarting = false
         var changed_proxy = false
         do {
             // A full reload can reset manual proxy selections.
@@ -790,10 +860,24 @@ final class AppModel {
             } else {
                 cancel_latency_tests()
                 groups_revision += 1
-                try await runtime.api.reload(yaml)
+                if runtime.tunnel == nil {
+                    try await runtime.api.reload(yaml)
+                } else if await Configuration.can_reuse_tun(runtime.yaml, yaml) {
+                    try await runtime.api.reload(Configuration.setting_tun(true, in: yaml))
+                } else {
+                    // ReCreateTun closes a changed listener's inherited socket.
+                    // Bind a fresh socket at launch, never replay its old number.
+                    restarting = true
+                    await stop_core(replacing: true)
+                    let tunnel = try await reserve_tun()
+                    try await relaunch(runtime, yaml: yaml, overrides: candidate.settings.overrides, tunnel: tunnel)
+                    guard let replacement = self.runtime else { throw ClashyError("The new core stopped.") }
+                    expected = replacement
+                }
             }
-            let current = try await runtime.api.status()
-            try check_runtime(runtime)
+            let current = try await expected.api.status()
+            try await expected.tunnel?.verify(expected.api)
+            try check_runtime(expected)
             if let mode_change, current.mode != mode_change { throw ClashyError("The Clash core did not apply the routing mode.") }
             try current.validate_listener_overrides(candidate.settings.overrides)
             if system_proxy_on { try current.validate_local_proxy_access() }
@@ -810,7 +894,7 @@ final class AppModel {
             // Only undo a successful atomic replacement. Disk errors must not
             // prevent the outer transaction from restoring the live proxy.
             do {
-                try check_runtime(runtime)
+                try check_runtime(expected)
                 try commit_configuration(candidate)
             } catch {
                 try await files.write_config(runtime.yaml)
@@ -825,10 +909,18 @@ final class AppModel {
             invalidate_rules()
             await refresh_groups(restoring_selections: true)
         } catch {
-            guard self.runtime?.process === runtime.process else { throw error }
+            guard restarting || self.runtime?.process === runtime.process else { throw error }
             do {
                 let previous_mode = mode_change == nil ? nil : old_status?.mode
-                try await restore_configuration(runtime, previous_mode: previous_mode, restore_proxy: changed_proxy)
+                if runtime.tunnel != nil {
+                    try await restore_tunnel(runtime, previous_mode: previous_mode, restarting: restarting)
+                    if changed_proxy, let status {
+                        try await restore_system_proxy()
+                        try await enable_system_proxy(status)
+                    }
+                } else {
+                    try await restore_configuration(runtime, previous_mode: previous_mode, restore_proxy: changed_proxy)
+                }
             } catch let rollback {
                 throw ClashyError("\(error.localizedDescription) Restoring the previous configuration also failed. \(rollback.localizedDescription)")
             }
@@ -836,14 +928,39 @@ final class AppModel {
         }
     }
 
+    private func restore_tunnel(_ previous: Runtime, previous_mode: RoutingMode?, restarting: Bool) async throws {
+        if !restarting {
+            do {
+                try await restore_configuration(previous, previous_mode: previous_mode, restore_proxy: false)
+                return
+            } catch {
+                if previous.tunnel?.lost == true {
+                    try await recover_proxy(previous, after: error)
+                    return
+                }
+            }
+        }
+        await stop_core(replacing: true)
+        do {
+            let tunnel = try await reserve_tun()
+            try await relaunch(previous, tunnel: tunnel)
+        } catch {
+            try await recover_proxy(previous, after: error)
+        }
+    }
+
     // Replay the accepted bytes. Recompiling could run nondeterministic scripts again.
     private func restore_configuration(_ running: Runtime, previous_mode: RoutingMode?, restore_proxy: Bool) async throws {
         if let previous_mode {
             try await running.api.set_mode(previous_mode)
+        } else if let session = running.tunnel {
+            try await session.verify(running.api)
+            try await running.api.reload(Configuration.setting_tun(true, in: running.yaml))
         } else {
             try await running.api.reload(running.yaml)
         }
         let restored = try await running.api.status()
+        try await running.tunnel?.verify(running.api)
         try check_runtime(running)
         status = restored
         if restore_proxy {
@@ -856,12 +973,109 @@ final class AppModel {
         }
     }
 
+    private func tunnel_lost(_ id: UUID) async {
+        guard runtime?.tunnel?.id == id else { return }
+        tun_phase = .stopping
+        await wait_until_idle()
+        guard !shutting_down, let active = runtime, active.tunnel?.id == id else { return }
+        await perform("Couldn’t restore ordinary proxy service") { [self] in
+            try await disable_tun(active)
+            if tun_error == nil {
+                report_tun_error("The TUN helper disconnected or the network interface changed.")
+            }
+        }
+    }
+
+    private func reserve_tun() async throws -> (TunSession, FileHandle) {
+        let session: TunSession
+        do { session = try TunSession { [weak self] id in await self?.tunnel_lost(id) } }
+        catch {
+            tun_error = error.localizedDescription
+            throw error
+        }
+        tun_phase = .starting
+        do { return (session, try await session.reserve()) }
+        catch {
+            tun_error = error.localizedDescription
+            await release_tun(session)
+            throw error
+        }
+    }
+
+    private func report_tun_error(_ message: String) {
+        let details = pending_tun_notice == nil ? message : [tun_error, message].compactMap { $0 }.joined(separator: "\n")
+        tun_error = details
+        record("TUN is off. " + message)
+        guard !shutting_down else { return }
+        // Defer delivery until the ordinary core and its independent system
+        // proxy have recovered, including when no workspace window is open.
+        pending_tun_notice = AppNotice(
+            title: "TUN is off",
+            message: "\(details) Apps that rely on TUN may connect directly. Turn on TUN to retry.",
+            kind: .tun_failure
+        )
+    }
+
+    private func release_tun(_ session: TunSession, stopping process: CoreProcess? = nil) async {
+        tun_phase = .stopping
+        do { try await session.end() }
+        catch { report_tun_error("Couldn’t confirm helper cleanup. " + error.localizedDescription) }
+        await process?.stop()
+        do { try await session.verify_closed() }
+        catch { report_tun_error("Couldn’t confirm tunnel cleanup. " + error.localizedDescription) }
+        tun_phase = .off
+    }
+
+    private func disable_tun(_ active: Runtime) async throws {
+        guard let session = active.tunnel else { return }
+        tun_phase = .stopping
+        do {
+            try await session.end()
+            try await active.api.disable_tun()
+            let current = try await active.api.status()
+            try check_runtime(active)
+            try current.validate_listener_overrides(settings.overrides)
+            if system_proxy_on { try current.validate_local_proxy_access() }
+            try await session.verify_closed()
+            try check_runtime(active)
+            runtime?.tunnel = nil
+            status = current
+            tun_phase = .off
+            record("Stopped TUN")
+        } catch {
+            try await recover_proxy(active, after: error)
+        }
+    }
+
+    // Do not consult startup preferences or a newly selected binary here.
+    // Recovery replays the accepted configuration without running scripts.
+    private func recover_proxy(_ previous: Runtime, after failure: Error) async throws {
+        await stop_core(replacing: true)
+        guard !shutting_down else { throw CancellationError() }
+        do {
+            try await relaunch(previous)
+            report_tun_error(failure.localizedDescription)
+        } catch {
+            phase = .failed
+            try await restore_system_proxy()
+            throw ClashyError("\(failure.localizedDescription) The ordinary proxy also failed to restart. \(error.localizedDescription)")
+        }
+    }
+
+    private func relaunch(_ previous: Runtime, yaml: String? = nil, overrides: CoreOverrides? = nil,
+                          tunnel: (TunSession, FileHandle)? = nil) async throws {
+        try await run_core(binary: previous.process.binary, port: previous.api.port, secret: previous.api.secret,
+                           yaml: yaml ?? previous.yaml, overrides: overrides ?? settings.overrides, tunnel: tunnel)
+        if yaml == nil { await refresh_groups(restoring_selections: true) }
+    }
+
     private func start() async throws {
         guard let binary = core_path, let active = saved.active else {
             throw ClashyError("Choose a Clash core executable and add a subscription to get started.")
         }
         phase = .starting
         live_error = nil
+        tun_error = nil
         record("Starting Clash with " + active.name)
         do {
             let reserved_port = try LoopbackPort()
@@ -869,16 +1083,49 @@ final class AppModel {
             let secret = UUID().uuidString + UUID().uuidString
             let yaml = try await files.compile(saved, port: port, secret: secret)
             guard !shutting_down else { throw CancellationError() }
-            try await files.write_config(yaml)
+            if settings.enable_tun_on_start == true {
+                do {
+                    let tunnel = try await reserve_tun()
+                    try await run_core(binary: binary, port: port, secret: secret, yaml: yaml,
+                                       overrides: settings.overrides, tunnel: tunnel, reservation: reserved_port)
+                } catch {
+                    guard !shutting_down else { throw CancellationError() }
+                    report_tun_error(error.localizedDescription)
+                }
+            }
+            if runtime == nil {
+                try await run_core(binary: binary, port: port, secret: secret, yaml: yaml,
+                                   overrides: settings.overrides, reservation: reserved_port)
+            }
+            await refresh_groups(restoring_selections: true)
+            if !shutting_down, settings.enable_proxy_on_start, let status {
+                do { try await enable_system_proxy(status) } catch { present("Couldn’t enable the system proxy", error) }
+            }
+        } catch {
+            await stop_core()
+            if shutting_down { return }
+            phase = .failed
+            throw error
+        }
+    }
+
+    private func run_core(binary: String, port: UInt16, secret: String, yaml: String, overrides: CoreOverrides,
+                          tunnel: (TunSession, FileHandle)? = nil, reservation: LoopbackPort? = nil) async throws {
+        phase = .starting
+        tun_phase = tunnel == nil ? .off : .starting
+        do {
             guard !shutting_down else { throw CancellationError() }
-            try reserved_port.release()
+            let staged = tunnel == nil ? yaml : try await Configuration.setting_tun(false, in: yaml)
+            try await files.write_config(staged)
+            guard !shutting_down else { throw CancellationError() }
+            try reservation?.release()
             let startup_time = Date.now
-            let process = try CoreProcess(binary: binary, files: files, log: log) { [weak self] process in
+            let process = try CoreProcess(binary: binary, files: files, log: log, tunnel: tunnel?.1) { [weak self] process in
                 await self?.core_exited(process)
             }
             let api = CoreAPI(port: port, secret: secret)
-            // Quit must be able to stop the core during the controller handshake.
-            runtime = Runtime(process: process, api: api, yaml: yaml)
+            runtime = Runtime(process: process, api: api, tunnel: tunnel?.0, yaml: yaml)
+            try tunnel?.1.close()
             let deadline = ContinuousClock.now + .seconds(45)
             var handshake: CoreVersion?
             while !shutting_down, process.is_running, ContinuousClock.now < deadline {
@@ -891,23 +1138,32 @@ final class AppModel {
                 let last = log.entries.last(where: { $0.time >= startup_time })?.message
                 throw ClashyError(last ?? "The Clash core did not open its local controller. Check the Logs view for details.")
             }
-            let current = try await api.status()
+            var current = try await api.status()
+            try current.validate_listener_overrides(overrides)
+            if let (session, _) = tunnel {
+                try await session.activate(api, overrides: overrides)
+                current = try await api.status()
+                try current.validate_listener_overrides(overrides)
+                try await files.write_config(yaml)
+                guard !session.lost else { throw ClashyError("The TUN helper disconnected.") }
+                tun_phase = .on
+                tun_error = nil
+                pending_tun_notice = nil
+            }
+            if system_proxy_on { try current.validate_local_proxy_access() }
             guard !shutting_down else { throw CancellationError() }
-            try current.validate_listener_overrides(settings.overrides)
             guard process.is_running else { throw ClashyError("The Clash core exited during startup.") }
             version = handshake.version
             status = current
             active_name = saved.active?.name
             phase = .running
             update_live_monitoring()
-            await refresh_groups(restoring_selections: true)
-            if !shutting_down, settings.enable_proxy_on_start, runtime?.process === process {
-                do { try await enable_system_proxy(current) } catch { present("Couldn’t enable the system proxy", error) }
-            }
         } catch {
+            if let (session, handle) = tunnel, runtime == nil {
+                try? handle.close()
+                await release_tun(session)
+            }
             await stop_core()
-            if shutting_down { return }
-            phase = .failed
             throw error
         }
     }
@@ -918,12 +1174,17 @@ final class AppModel {
         record("Stopped Clash")
     }
 
-    private func stop_core() async {
+    private func stop_core(replacing: Bool = false) async {
+        if replacing { replacing_core = true }
         guard phase == .starting || phase == .running else { return }
         phase = .stopping
         if let runtime {
             detach()
-            await runtime.process.stop()
+            if let session = runtime.tunnel {
+                await release_tun(session, stopping: runtime.process)
+            } else {
+                await runtime.process.stop()
+            }
         }
         try? FileManager.default.removeItem(at: files.config)
         phase = .stopped
@@ -978,6 +1239,15 @@ final class AppModel {
 
     private func core_exited(_ process: CoreProcess) async {
         guard has_live_core, runtime?.process === process else { return }
+        if let active = runtime, active.tunnel != nil {
+            tun_phase = .stopping
+            await wait_until_idle()
+            guard !shutting_down, runtime?.process === process else { return }
+            await perform("Couldn’t recover after the Clash core exited") { [self] in
+                try await recover_proxy(active, after: ClashyError("The Clash core exited while TUN was active."))
+            }
+            return
+        }
         detach()
         phase = .stopping
         await wait_until_idle()
@@ -1068,7 +1338,12 @@ final class AppModel {
         guard !is_busy, !shutting_down else { throw ClashyError("Clashy is busy. Try again in a moment.") }
         try Task.checkCancellation()
         let task = Task { @MainActor in
-            defer { operation = nil }
+            defer {
+                operation = nil
+                if !shutting_down { replacing_core = false }
+                if let pending_tun_notice, !shutting_down { notice_channel.continuation.yield(pending_tun_notice) }
+                pending_tun_notice = nil
+            }
             guard !shutting_down else { throw CancellationError() }
             do { try await work() } catch {
                 if !shutting_down { record(error.localizedDescription) }

@@ -1,4 +1,5 @@
 import AppKit
+import ClashyShared
 import AppIntents
 import SwiftUI
 import UserNotifications
@@ -8,6 +9,9 @@ enum ClashyEntry {
     @MainActor static func main() {
         umask(0o077)
         let arguments = CommandLine.arguments
+        if arguments.count == 6, arguments[1] == "--tun-core", let parent = pid_t(arguments[2]) {
+            exit(clashy.run_tun_core(parent, arguments[3], arguments[4], arguments[5]))
+        }
         if arguments.count == 4, arguments[1] == "--compile-config" {
             exit(Helper.compile(input: arguments[2], output: arguments[3]))
         }
@@ -21,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var menu_bar = MenuBarController(model: model)
     private var dock_update_pending = false
     private var terminating = false
+    private var tun_warning: NSAlert?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
@@ -80,6 +85,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .core_exit:
                 // Keep the existing warning if macOS can't deliver notifications.
                 if await notify(notice, identifier: "core-exit") { continue }
+            case .tun_failure:
+                if !terminating, !(await notify(notice, identifier: "tun-failure")), !terminating {
+                    show_tun_warning(notice)
+                }
+                continue
             }
             let alert = NSAlert()
             alert.icon = model.settings.icon.image
@@ -87,6 +97,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = notice.message
             _ = await present(alert)
         }
+    }
+
+    // A menu-bar-only launch has no window to host a sheet. Keep the
+    // warning modeless so denied notifications never block the next action.
+    private func show_tun_warning(_ notice: AppNotice) {
+        dismiss_tun_warning()
+        let alert = NSAlert()
+        alert.icon = model.settings.icon.image
+        alert.messageText = notice.title
+        alert.informativeText = notice.message
+        let dismiss = alert.addButton(withTitle: "OK")
+        alert.layout()
+        dismiss.target = self
+        dismiss.action = #selector(dismiss_tun_warning)
+        tun_warning = alert
+        alert.window.center()
+        NSApp.activate()
+        alert.window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func dismiss_tun_warning() {
+        tun_warning?.window.orderOut(nil)
+        tun_warning = nil
     }
 
     private func notify(_ notice: AppNotice, identifier: String) async -> Bool {
@@ -342,6 +375,10 @@ private struct CoreCommands: Commands {
                 Task { await model.toggle_system_proxy() }
             }
             .disabled(!model.can_change_proxy)
+            Button(model.tun_action) { [enable = model.tun_phase == .off] in
+                Task { await model.set_tun(enable) }
+            }
+                .disabled(!model.has_live_core || model.is_busy)
         }
     }
 }

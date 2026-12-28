@@ -319,6 +319,38 @@ struct CoreAPI: Sendable {
         try await patch(["mode": mode.rawValue])
     }
 
+    func set_tun(_ enabled: Bool) async throws {
+        struct Switch: Encodable {
+            let enable: Bool
+            let descriptor: Int32
+            enum CodingKeys: String, CodingKey { case enable, descriptor = "file-descriptor" }
+        }
+        try await patch(["tun": Switch(enable: enabled, descriptor: enabled ? TunSession.descriptor : 0)])
+    }
+
+    func disable_tun() async throws {
+        struct Reply: Decodable { let tun: CoreTunnel }
+        try await set_tun(false)
+        let reply: Reply = try await get("configs")
+        guard !reply.tun.enable, reply.tun.descriptor == 0 else {
+            throw ClashyError("The core didn’t release the tunnel.")
+        }
+    }
+
+    // Keep TUN decoding independent so older controllers can still serve
+    // ordinary proxies even if their TUN schema is missing or incompatible.
+    func tunnel_network(enabled: Bool, overrides: CoreOverrides) async throws -> TunnelNetwork {
+        struct Reply: Decodable { let tun: CoreTunnel }
+        let result: Reply
+        do { result = try await get("configs") } catch is DecodingError {
+            throw ClashyError("This core doesn’t report the TUN settings needed for macOS. Choose a compatible mihomo build.")
+        }
+        guard result.tun.enable == enabled, result.tun.descriptor == TunSession.descriptor else {
+            throw ClashyError("The core didn’t accept the tunnel descriptor. Check Logs or choose a compatible mihomo build.")
+        }
+        return try result.tun.network(overrides)
+    }
+
     @concurrent func reload(_ yaml: String) async throws {
         // Rollback must still work when another field in the new status failed to decode.
         struct Listeners: Decodable {

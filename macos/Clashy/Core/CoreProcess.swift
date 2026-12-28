@@ -19,22 +19,36 @@ enum Helper {
 @MainActor
 final class CoreProcess {
     private let process = Process()
+    let binary: String
     private var stop_waiter: CheckedContinuation<Void, Never>?
     var is_running: Bool { process.isRunning }
 
-    init(binary: String, files: AppFiles, log: CoreLog,
+    init(binary: String, files: AppFiles, log: CoreLog, tunnel: FileHandle? = nil,
          on_exit: @escaping @MainActor (CoreProcess) async -> Void) throws {
         guard FileManager.default.isExecutableFile(atPath: binary) else {
             throw ClashyError("Select Clash in the sidebar and choose a valid core executable.")
         }
-        process.executableURL = URL(filePath: binary)
+        self.binary = binary
         process.currentDirectoryURL = files.core
-        process.arguments = ["-d", files.core.path, "-f", files.config.path]
+        if let tunnel {
+            process.executableURL = Bundle.main.executableURL
+            process.arguments = ["--tun-core", String(getpid()), binary, files.core.path, files.config.path]
+            process.standardInput = tunnel
+        } else {
+            process.executableURL = URL(filePath: binary)
+            process.arguments = ["-d", files.core.path, "-f", files.config.path]
+            process.standardInput = FileHandle.nullDevice
+        }
         process.environment = ProcessInfo.processInfo.environment.filter {
             !$0.key.hasPrefix("CLASH_") && $0.key != "SAFE_PATHS"
         }
-        process.standardInput = FileHandle.nullDevice
-        process.terminationHandler = { [weak self] _ in
+        let supervised = tunnel != nil
+        process.terminationHandler = { [weak self] process in
+            // An abruptly killed launcher cannot close the core's utun FD.
+            // Its private process group includes the ordinary-user core.
+            if supervised, process.terminationReason == .uncaughtSignal, process.processIdentifier > 1 {
+                killpg(process.processIdentifier, SIGKILL)
+            }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 stop_waiter?.resume()
@@ -107,9 +121,10 @@ final class CoreProcess {
     }
 }
 
-struct LoopbackPort {
+@MainActor
+final class LoopbackPort {
     let number: UInt16
-    private let handle: FileHandle
+    private var handle: FileHandle?
 
     init() throws {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -133,5 +148,8 @@ struct LoopbackPort {
         number = UInt16(bigEndian: address.sin_port)
     }
 
-    func release() throws { try handle.close() }
+    func release() throws {
+        try handle?.close()
+        handle = nil
+    }
 }

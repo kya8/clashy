@@ -42,6 +42,11 @@ struct CoreOverrides: Codable, Equatable {
     var lan_allowed_ips: [String]?
     var ipv6: Bool?
     var tcp_concurrent: Bool?
+    var tun_stack: String?
+    var tun_mtu: UInt16?
+    var tun_auto_route: Bool?
+    var tun_auto_detect_interface: Bool?
+    var tun_exclusions: [String]?
 
     func change(from previous: CoreOverrides) -> clashy.ConfigChange {
         guard let current = try? shared_options(), let prior = try? previous.shared_options() else { return .reload }
@@ -71,6 +76,13 @@ struct CoreOverrides: Codable, Equatable {
         if let tcp_concurrent { value.tcp = .init(tcp_concurrent) }
         if let lan_allowed_ips {
             value.allowed = .init(.init(lan_allowed_ips.map { std.string($0) }))
+        }
+        if let tun_stack { value.tun_stack = std.string(tun_stack) }
+        if let tun_mtu { value.tun_mtu = .init(tun_mtu) }
+        if let tun_auto_route { value.tun_auto_route = .init(tun_auto_route) }
+        if let tun_auto_detect_interface { value.tun_auto_detect_interface = .init(tun_auto_detect_interface) }
+        if let tun_exclusions {
+            value.tun_exclusions = .init(tun_exclusions.map { std.string($0) })
         }
         return value
     }
@@ -143,5 +155,13 @@ enum Configuration {
     // Patch the running configuration without re-evaluating JavaScript.
     @concurrent static func setting_mode(_ mode: RoutingMode, in yaml: String) async throws -> String {
         try yaml.withView { try clashy.checked_mode($0, mode.shared).get() }
+    }
+
+    @concurrent static func setting_tun(_ enabled: Bool, in yaml: String) async throws -> String {
+        try yaml.withView { try clashy.checked_tun($0, enabled, TunSession.descriptor).get() }
+    }
+
+    @concurrent static func can_reuse_tun(_ previous: String, _ candidate: String) async -> Bool {
+        previous.withView { old in candidate.withView { clashy.can_reuse_tun(old, $0) } }
     }
 }
