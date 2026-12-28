@@ -12,7 +12,10 @@
   background: var(--accent-bg-color);
   color: var(--accent-fg-color);
 }
-.proxy { min-width: 78px; }
+.proxy, .tun { min-width: 78px; }
+button.tun.active { background: #7d54d7; color: white; }
+button.tun.active:hover { background: #7047cc; }
+button.tun.active:active { background: #6038b7; }
 .numeric { font-feature-settings: "tnum"; }
 .tile { padding: 9px 12px; }
 .proxy-list { background: none; padding: 4px 10px 12px; }

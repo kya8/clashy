@@ -77,7 +77,11 @@ WorkspaceView::WorkspaceView(MainWindow& window)
     ProxySwitch().Toggled(listen([this](auto&&, auto&&) {
         if (!updating && state.proxy != ProxySwitch().IsOn()) owner.submit(Client::toggle_proxy());
     }));
-    TunButton().Click(listen([this](auto&&, auto&&) { owner.toggle_tun(); }));
+    TunButton().Click(listen([this](auto&&, auto&&) {
+        // The helper prompt can be cancelled. Show only confirmed changes.
+        TunButton().IsChecked(state.tun);
+        owner.toggle_tun();
+    }));
     TunSwitch().Toggled(listen([this](auto&&, auto&&) {
         if (!updating && state.tun != TunSwitch().IsOn()) owner.toggle_tun();
     }));
@@ -405,11 +409,14 @@ void WorkspaceView::update_status(bool completed, bool failed, bool options_chan
     ProxyButton().IsChecked(state.proxy);
     ProxySwitch().IsOn(state.proxy);
     ProxyState().Text(state.proxy ? L"Proxy On" : L"Proxy Off");
-    TunButton().IsChecked(state.tun);
-    TunSwitch().IsOn(state.tun);
-    TunState().Text(!state.tun_transition.empty() ? L"TUN " + state.tun_transition :
+    TunButton().Visibility(shown(state.tun_button_visible()));
+    TunButton().IsChecked(state.tun && state.tun_transition.empty());
+    TunState().Text(!state.tun_transition.empty() ? state.tun_transition + L" TUN…" :
                     state.tun ? L"TUN On" : L"TUN Off");
-    Automation::AutomationProperties::SetName(TunButton(), TunState().Text());
+    auto tun_tip = !state.tun_transition.empty() ? TunState().Text() :
+        hstring(!state.running ? L"Start Clash to enable TUN" : state.tun ? L"Turn off TUN" : L"Turn on TUN");
+    ToolTipService::SetToolTip(TunButton(), box_value(tun_tip));
+    TunSwitch().IsOn(state.tun);
     TunIssue().Message(state.tun_error);
     TunIssue().IsOpen(!state.tun_error.empty());
     TunHelperStatus().Text(state.tun_helper_installed ?

@@ -115,7 +115,7 @@
 
             <Grid RowDefinitions="Auto,Auto,*" Padding="24,18,24,24">
                 <InfoBar x:Name="Alert" Grid.Row="1" Severity="Error" Margin="0,0,0,12" />
-                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,20">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="20" Margin="0,0,0,20">
                     <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}"
                                VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
                     <SelectorBar x:Name="Mode" Grid.Column="1" VerticalAlignment="Center"
@@ -124,17 +124,34 @@
                         <SelectorBarItem x:Name="GlobalMode" Text="Global" />
                         <SelectorBarItem x:Name="DirectMode" Text="Direct" />
                     </SelectorBar>
-                    <ToggleButton x:Name="ProxyButton" Grid.Column="2" Width="112"
-                                  ToolTipService.ToolTip="Use Clash as the Windows system proxy">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon x:Name="ProxyIcon" FontSize="14" />
-                            <TextBlock x:Name="ProxyState" FontWeight="SemiBold" />
-                        </StackPanel>
-                    </ToggleButton>
-                    <ToggleButton x:Name="TunButton" Grid.Column="3" MinWidth="82"
-                                  ToolTipService.ToolTip="Route traffic through the TUN adapter">
-                        <TextBlock x:Name="TunState" FontWeight="SemiBold" />
-                    </ToggleButton>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <ToggleButton x:Name="ProxyButton" Width="112"
+                                      ToolTipService.ToolTip="Use Clash as the Windows system proxy">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon x:Name="ProxyIcon" FontSize="14" />
+                                <TextBlock x:Name="ProxyState" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="TunButton" Visibility="Collapsed" MinWidth="82" Margin="10,0,0,0"
+                                      AutomationProperties.Name="TUN">
+                            <ToggleButton.Resources>
+                                <ResourceDictionary>
+                                    <ResourceDictionary.ThemeDictionaries>
+                                        <ResourceDictionary x:Key="Default">
+                                            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#7D54D7" />
+                                            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#7047CC" />
+                                            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#6038B7" />
+                                            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="White" />
+                                            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="White" />
+                                            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="White" />
+                                        </ResourceDictionary>
+                                        <ResourceDictionary x:Key="HighContrast" />
+                                    </ResourceDictionary.ThemeDictionaries>
+                                </ResourceDictionary>
+                            </ToggleButton.Resources>
+                            <TextBlock x:Name="TunState" FontWeight="SemiBold" />
+                        </ToggleButton>
+                    </StackPanel>
                 </Grid>
                 <ScrollViewer Grid.Row="2" x:Name="OverviewPage" MaxWidth="1150" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="16">
@@ -413,6 +430,10 @@
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                                         <TextBlock Text="Enable TUN when the Clash core starts" TextWrapping="Wrap" VerticalAlignment="Center" />
                                         <ToggleSwitch Grid.Column="1" x:Name="EnableTunOnStart" AutomationProperties.Name="Enable TUN when the Clash core starts" />
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                        <TextBlock Text="Always show the TUN button in the toolbar" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                        <ToggleSwitch Grid.Column="1" x:Name="ShowTunButton" AutomationProperties.Name="Always show the TUN button in the toolbar" />
                                     </Grid>
                                     <TextBlock x:Name="TunHelperStatus" TextWrapping="Wrap" Style="{StaticResource Hint}" />
                                     <StackPanel Orientation="Horizontal" Spacing="8">

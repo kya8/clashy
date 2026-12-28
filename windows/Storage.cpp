@@ -95,6 +95,7 @@ Settings read_settings(fs::path const& path) {
     p.hide_taskbar = obj.GetNamedBoolean(L"hideTaskbar", true);
     p.enable_proxy = obj.GetNamedBoolean(L"enableProxy", false);
     p.enable_tun = obj.GetNamedBoolean(L"enableTun", false);
+    p.show_tun_button = obj.GetNamedBoolean(L"showTunButton", false);
     p.restore_proxy = obj.GetNamedBoolean(L"restoreProxy", true);
     p.direct_fetch = obj.GetNamedBoolean(L"directFetch", false);
     p.cards = obj.GetNamedBoolean(L"cards", false);
@@ -185,6 +186,7 @@ void write_settings(fs::path const& path, Settings const& s) {
     flag(L"hideTaskbar", p.hide_taskbar);
     flag(L"enableProxy", p.enable_proxy);
     flag(L"enableTun", p.enable_tun);
+    flag(L"showTunButton", p.show_tun_button);
     flag(L"restoreProxy", p.restore_proxy);
     flag(L"directFetch", p.direct_fetch);
     flag(L"cards", p.cards);

@@ -9,8 +9,7 @@ Clashy is a native Clash client for macOS 27+, Windows 11, and GNU/Linux.
 
 ## Features
 
-- A lightweight, focused app with no bloat whatsoever. The release bundle
-  (macOS and Windows, without a core) is only __~6 MB__ unpacked.
+- A lightweight, focused app with no bloat whatsoever.
 - Native & polished interfaces built with SwiftUI on macOS, WinUI 3 on Windows,
   and GTK 4 + Libadwaita on Linux.
   Light/dark mode and alternative app icons are available. View and manage your
@@ -20,8 +19,10 @@ Clashy is a native Clash client for macOS 27+, Windows 11, and GNU/Linux.
 - Powerful overwrite functionality to override upstream configuration with a
   series of simple YAML overlays or arbitrary JavaScript functions.
 - Special care is taken to deliver snappy UI controls while keeping background
-  resource usage to a minimum. CPU usage typically stays at __0.0%__ when the
-  app window is closed.
+  resource usage to a minimum. CPU usage stays at __0.0%__ when the app window
+  is closed.
+- Highly optimized TUN implementation for the best performance, while allowing
+  the Clash core process to run __unprivileged__, on all 3 platforms.
 
 # Installation
 

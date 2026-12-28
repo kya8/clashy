@@ -222,6 +222,13 @@ private struct TunSettings: View {
                 ))
                 .disabled(!model.storage_available)
             }
+            Section("Appearance") {
+                Toggle("Always show the TUN button in the toolbar", isOn: Binding(
+                    get: { model.settings.show_tun_button == true },
+                    set: { enabled in model.change_preferences { $0.show_tun_button = enabled } }
+                ))
+                .disabled(!model.storage_available)
+            }
             Section("Privileged Helper") {
                 Text("Install, update or remove the shared helper in System Proxy settings.")
                     .foregroundStyle(.secondary)

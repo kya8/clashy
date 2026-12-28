@@ -348,6 +348,7 @@ void App::preferences() {
     }));
     list = group(form.body,"TUN");
     auto enable_tun = add_check("Enable TUN when the Clash core starts",p.enable_tun);
+    auto show_tun_button = add_check("Always show the TUN button in the toolbar",p.show_tun_button);
     auto actions = row();
     auto install = gtk_button_new();
     auto remove = gtk_button_new_with_label("Remove Helper…");
@@ -399,6 +400,7 @@ void App::preferences() {
         prefs.direct_fetch = checked(direct);
         prefs.enable_proxy = checked(enable);
         prefs.enable_tun = checked(enable_tun);
+        prefs.show_tun_button = checked(show_tun_button);
         prefs.restore_proxy = checked(restore);
         prefs.bypass = wide(value(bypass));
         prefs.theme = index(theme);

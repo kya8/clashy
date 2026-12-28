@@ -520,9 +520,10 @@
                 </child>
                 <child type="end">
                   <object class="GtkButton" id="tun">
+                    <property name="visible">false</property>
                     <property name="label">TUN Off</property>
                     <property name="valign">center</property>
-                    <style><class name="proxy"/></style>
+                    <style><class name="tun"/></style>
                   </object>
                 </child>
                 <child type="end">

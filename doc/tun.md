@@ -6,9 +6,7 @@ sets up routes that tell the operating system which IP packets to send
 through this interface to the Clash core.
 
 **TUN On** tells you the tunnel is active. The core's routing mode still
-decides what happens next. **Rule** follows your rules, **Global** uses
-the global selection, and **Direct** connects directly. Turning on TUN
-alone doesn't guarantee that traffic goes through a remote proxy.
+decides what happens next.
 
 ## TUN and System Proxy
 
@@ -32,16 +30,18 @@ The two switches are independent. You can use either, both or neither.
    connection in an app with no proxy configured, and look for its
    destination in **Connections** or **Logs**.
 
-Use the same switch to turn TUN off. You can also toggle it from the
-toolbar, the macOS menu bar or the system tray where available.
-On macOS and Linux, turning on TUN restarts the core. Changing tunnel
-settings can also restart it and interrupt existing connections.
+You can also toggle TUN from the macOS menu bar or the system tray
+where available.
+
+By default, the toolbar button appears only while TUN is active. To
+keep it visible and use it to turn TUN on, go to **Settings → TUN** and
+enable **Always show the TUN button in the toolbar**.
 
 ### Helper and startup settings
 
 Open **Settings → TUN** to choose **Enable TUN when the Clash core starts**.
 This preference defaults to off. It applies when you start the core manually
-and when Clashy resumes it at launch. On Linux, click **Save**.
+and when Clashy resumes it at launch.
 
 The TUN switch in **Overview** affects only the current session. It keeps
 its state across subscription changes and refreshes. A subscription's

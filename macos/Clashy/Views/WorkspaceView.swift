@@ -7,10 +7,20 @@ struct WorkspaceView: View {
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var core_edits: CoreDraft?
     @State private var content_section: WorkspaceSection?
-    @State private var toolbar_layout = ToolbarLayout.full
+    @State private var toolbar_layouts = ToolbarLayouts()
 
-    private enum ToolbarLayout {
-        case full, proxy, icon
+    private struct ToolbarLayouts: Equatable {
+        enum Layout { case full, proxy, icon }
+        var without_tun = Layout.full
+        var with_tun = Layout.full
+    }
+
+    private var show_tun_button: Bool {
+        model.tun_phase == .on || model.settings.show_tun_button == true
+    }
+
+    private var toolbar_layout: ToolbarLayouts.Layout {
+        show_tun_button ? toolbar_layouts.with_tun : toolbar_layouts.without_tun
     }
 
     let show_about_panel: () -> Void
@@ -113,14 +123,14 @@ struct WorkspaceView: View {
             }
             .navigationTitle(section.title)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .onGeometryChange(for: ToolbarLayout.self) { geometry in
-                // Reserve space for the longest title so controls stay put across pages.
-                switch geometry.size.width {
-                case 575...: .full
-                case 380...: .proxy
-                default: .icon
-                }
-            } action: { toolbar_layout = $0 }
+            .onGeometryChange(for: ToolbarLayouts.self) { geometry in
+                // Keep both layouts ready so toggling TUN needs no window resize.
+                let width = geometry.size.width
+                return ToolbarLayouts(
+                    without_tun: width >= 460 ? .full : width >= 280 ? .proxy : .icon,
+                    with_tun: width >= 575 ? .full : width >= 380 ? .proxy : .icon
+                )
+            } action: { toolbar_layouts = $0 }
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     Text(section.title)
@@ -148,7 +158,9 @@ struct WorkspaceView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     HStack(spacing: 7) {
-                        network_button(tun: true)
+                        if show_tun_button {
+                            network_button(tun: true)
+                        }
                         network_button(tun: false)
                     }
                     .padding(.trailing, 4)
@@ -192,6 +204,8 @@ struct WorkspaceView: View {
     private func network_button(tun: Bool) -> some View {
         let enabled = tun ? model.tun_phase == .on : model.system_proxy_on
         let pending = tun && (model.tun_phase == .starting || model.tun_phase == .stopping)
+        let active_fill = tun ? Color(red: 125/255, green: 84/255, blue: 215/255) : .green
+        let active_text: Color = tun ? .white : .black
         let value = tun ? model.tun_phase.rawValue : (enabled ? "On" : "Off")
         let compact = toolbar_layout == .icon
         return Button {
@@ -201,22 +215,26 @@ struct WorkspaceView: View {
             }
         } label: {
             HStack(spacing: 6) {
-                if pending { ProgressView().controlSize(.mini) }
-                else if tun { Image(systemName: "point.3.connected.trianglepath.dotted") }
-                else { Image(systemName: enabled ? "checkmark.circle.fill" : "circle") }
-                if !compact { Text(tun ? "TUN \(value)" : "Proxy \(value)") }
+                if pending {
+                    if compact { ProgressView().controlSize(.mini) }
+                    else { Text(model.tun_action) }
+                } else {
+                    if tun { Image(systemName: "point.3.connected.trianglepath.dotted") }
+                    else { Image(systemName: enabled ? "checkmark.circle.fill" : "circle") }
+                    if !compact { Text(tun ? "TUN \(value)" : "Proxy \(value)") }
+                }
             }
             .font(.system(size: 13, weight: .medium))
-            .frame(width: compact ? 36 : (pending ? 126 : 106), height: 36)
-            .foregroundStyle(enabled ? Color.black : .primary)
-            .background(enabled ? Color.green : .secondary.opacity(0.12), in: Capsule())
+            .frame(width: compact ? 36 : 106, height: 36)
+            .foregroundStyle(enabled ? active_text : .primary)
+            .background(enabled ? active_fill : .secondary.opacity(0.12), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(!(tun ? model.has_live_core : model.can_change_proxy) || model.is_busy)
+        .disabled(!(tun ? model.has_live_core : model.can_change_proxy) || model.is_busy || pending)
         .accessibilityLabel(tun ? "TUN" : "System Proxy")
         .accessibilityValue(value)
-        .help(tun ? (model.tun_error ?? model.tun_action) : (enabled ? "Turn off the macOS system proxy" : "Turn on the macOS system proxy"))
+        .help(tun ? model.tun_action : (enabled ? "Turn off the macOS system proxy" : "Turn on the macOS system proxy"))
     }
 }
 

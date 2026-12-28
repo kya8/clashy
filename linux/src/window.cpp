@@ -296,15 +296,15 @@ void App::refresh(bool navigation) {
     gtk_switch_set_state(GTK_SWITCH(widget("proxy_switch")),state.proxy);
     update_proxy_controls(*this);
     auto tun = widget("tun");
-    auto caption = !state.tun_transition.empty() ? utf8(state.tun_transition)+" TUN…" :
-        state.tun ? "TUN On" : "TUN Off";
+    gtk_widget_set_visible(tun,state.tun_button_visible());
+    auto changing_tun = !state.tun_transition.empty();
+    auto caption = changing_tun ? utf8(state.tun_transition)+" TUN…" : state.tun ? "TUN On" : "TUN Off";
     gtk_button_set_label(GTK_BUTTON(tun),caption.c_str());
-    toggle_style(tun,"active",state.tun);
-    toggle_style(tun,"error",!state.tun_error.empty());
-    auto tip = !state.running ? "Start Clash to enable TUN." : !state.tun_error.empty() ?
-        utf8(state.tun_error) : state.tun ? "Disable TUN" : "Enable TUN and restart the core";
+    toggle_style(tun,"active",state.tun && !changing_tun);
+    auto tip = changing_tun ? caption : !state.running ? "Start Clash to enable TUN." :
+        !state.tun_error.empty() ? utf8(state.tun_error) : state.tun ? "Disable TUN" : "Enable TUN and restart the core";
     for (auto control : {tun,widget("tun_switch")}) {
-        gtk_widget_set_sensitive(control,!busy && state.running && !tun_pending && state.tun_transition.empty());
+        gtk_widget_set_sensitive(control,!busy && state.running && !tun_pending && !changing_tun);
         gtk_widget_set_tooltip_text(control,tip.c_str());
     }
     gtk_switch_set_active(GTK_SWITCH(widget("tun_switch")),state.tun);

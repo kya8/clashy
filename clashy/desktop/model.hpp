@@ -76,6 +76,7 @@ constexpr Monitor monitor_for(wstring_view section) {
 
 struct Preferences {
     bool show_tray = true, tray_proxies{}, hide_taskbar = true;
+    bool show_tun_button{};
     bool enable_proxy{}, enable_tun{}, direct_fetch{}, restore_proxy = true;
     int icon{};
     bool cards{};
@@ -176,6 +177,9 @@ struct State {
     std::map<wstring, RefreshFailure> failures;
     std::set<wstring> testing;
 
+    bool tun_button_visible() const {
+        return settings.preferences.show_tun_button || (tun && tun_transition.empty());
+    }
     int displayed_mode() const { return running ? status.mode : mode_index(settings.options.mode); }
 };
 

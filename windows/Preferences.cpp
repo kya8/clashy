@@ -23,6 +23,7 @@ void WorkspaceView::setup_preferences() {
     Minimized().IsOn(p.minimized);
     EnableOnStart().IsOn(p.enable_proxy);
     EnableTunOnStart().IsOn(p.enable_tun);
+    ShowTunButton().IsOn(p.show_tun_button);
     DirectFetch().IsOn(p.direct_fetch);
     RestoreProxy().IsOn(p.restore_proxy);
     IconPicker().SelectedIndex(p.icon);
@@ -48,7 +49,7 @@ void WorkspaceView::setup_preferences() {
         Appearance().SelectedIndex(ActualTheme() == ElementTheme::Light ? 2 : 1);
     }));
     for (auto const& toggle : {ShowTray(), CloseToTray(), HideTaskbar(), Minimized(), EnableOnStart(),
-                               EnableTunOnStart(), DirectFetch(), RestoreProxy()})
+                               EnableTunOnStart(), ShowTunButton(), DirectFetch(), RestoreProxy()})
         toggle.Toggled(listen([this](auto&&, auto&&) { save_preferences(); }));
     Login().Toggled(listen([this](auto&&, auto&&) {
         if (!updating && Login().IsOn() != state.login) owner.submit(Client::login(Login().IsOn()));
@@ -163,6 +164,7 @@ void WorkspaceView::save_preferences(bool save_bypass) {
     value.hide_taskbar = HideTaskbar().IsOn();
     value.enable_proxy = EnableOnStart().IsOn();
     value.enable_tun = EnableTunOnStart().IsOn();
+    value.show_tun_button = ShowTunButton().IsOn();
     value.restore_proxy = RestoreProxy().IsOn();
     value.direct_fetch = DirectFetch().IsOn();
     value.cards = ProxyLayout().SelectedIndex() == 1;
