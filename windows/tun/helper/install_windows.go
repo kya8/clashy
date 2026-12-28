@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	tun "github.com/metacubex/sing-tun"
 	"golang.org/x/sys/windows"
@@ -100,9 +101,91 @@ func deploy(path string) error {
 	return os.Rename(file.Name(), path)
 }
 
-func manage(user *owner) error {
-	dir, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+// A previous install can leave this directory behind. Never follow a junction
+// or place a SYSTEM executable under a directory writable by ordinary users.
+func checkServiceDir(dir windows.Handle) error {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(dir, &info); err != nil {
+		return err
+	}
+	if info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != windows.FILE_ATTRIBUTE_DIRECTORY {
+		return os.ErrPermission
+	}
+	sd, err := windows.GetSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
+		return err
+	}
+	trusted := func(sid *windows.SID) bool {
+		return sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) || sid.IsWellKnown(windows.WinLocalSystemSid)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil || !trusted(owner) {
+		return os.ErrPermission
+	}
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil {
+		return os.ErrPermission
+	}
+	for i := uint32(0); i < uint32(acl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, i, &ace); err != nil {
+			return err
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+			return os.ErrPermission
+		}
+		if ace.Mask&^(windows.FILE_GENERIC_READ|windows.FILE_GENERIC_EXECUTE) != 0 &&
+			!trusted((*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+			return os.ErrPermission
+		}
+	}
+	return nil
+}
+
+func manage(user *owner) error {
+	// Serialize installers across sessions without blocking the directory writes
+	// required for the atomic rename in deploy.
+	mutex, _ := windows.UTF16PtrFromString(`Global\ClashyTunInstaller`)
+	lock, err := windows.CreateMutex(nil, false, mutex)
+	if lock != 0 {
+		defer windows.CloseHandle(lock)
+	}
+	if err != nil {
+		return err
+	}
+	programs, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(programs, "Clashy")
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	policy, err := windows.SecurityDescriptorFromString("O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)")
+	if err != nil {
+		return err
+	}
+	attrs := windows.SecurityAttributes{SecurityDescriptor: policy}
+	attrs.Length = uint32(unsafe.Sizeof(attrs))
+	err = windows.CreateDirectory(name, &attrs)
+	if err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return err
+	}
+	removeDir := err == nil
+	// Pin the validated directory against renames for the whole operation.
+	handle, err := windows.CreateFile(name, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		windows.CloseHandle(handle)
+		if removeDir {
+			windows.RemoveDirectory(name) // Only succeeds if empty.
+		}
+	}()
+	if err = checkServiceDir(handle); err != nil {
 		return err
 	}
 	path := filepath.Join(dir, "ClashyTunService.exe")
@@ -125,9 +208,14 @@ func manage(user *owner) error {
 			return err
 		}
 		if user == nil {
-			if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
+			file, err := windows.UTF16PtrFromString(path)
+			if err != nil {
 				return err
 			}
+			if err = windows.DeleteFile(file); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			removeDir = true
 			return service.Delete()
 		}
 	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
@@ -176,5 +264,6 @@ func manage(user *owner) error {
 		}
 		return errors.Join(err, os.Remove(path))
 	}
+	removeDir = false
 	return err
 }
