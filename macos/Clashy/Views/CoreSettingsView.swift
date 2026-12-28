@@ -6,6 +6,8 @@ struct CoreDraft: Equatable {
     var http_port: ListenerDraft
     var socks_port: ListenerDraft
     var allowed_lan_ranges: [LANRange]
+    var tun_mtu: String
+    var tun_exclusions: [LANRange]
 
     struct LANRange: Identifiable, Equatable {
         let id: Int
@@ -21,7 +23,12 @@ struct CoreDraft: Equatable {
         http_port = ListenerDraft(current.http_port)
         socks_port = ListenerDraft(current.socks_port)
         allowed_lan_ranges = (current.lan_allowed_ips ?? []).enumerated().map { LANRange(id: $0, text: $1) }
+        tun_mtu = current.tun_mtu.map(String.init) ?? ""
+        tun_exclusions = (current.tun_exclusions ?? []).enumerated().map { LANRange(id: $0, text: $1) }
     }
+
+    private var mtu: String { tun_mtu.trimmingCharacters(in: .whitespaces) }
+    var valid_mtu: Bool { mtu.isEmpty || (UInt16(mtu) ?? 0) > 0 }
 
     var proposed: CoreOverrides? {
         let raw = mixed_port.trimmingCharacters(in: .whitespaces)
@@ -34,6 +41,8 @@ struct CoreDraft: Equatable {
         result.socks_port = socks_port.value
         let ranges = allowed_lan_ranges.map(\.cidr)
         result.lan_allowed_ips = ranges.isEmpty ? nil : ranges
+        result.tun_mtu = UInt16(mtu)
+        result.tun_exclusions = tun_exclusions.isEmpty ? nil : tun_exclusions.map(\.cidr)
         return result
     }
 }
@@ -61,7 +70,9 @@ struct CoreSettingsView: View {
         let draft = Binding(get: { edits ?? CoreDraft(model.settings.overrides) }, set: { edits = $0 })
         let proposed = draft.wrappedValue.proposed
         let valid_ranges = draft.wrappedValue.allowed_lan_ranges.allSatisfy(\.is_valid)
-        let changed = proposed != model.settings.overrides
+        let valid_exclusions = draft.wrappedValue.tun_exclusions.allSatisfy(\.is_valid)
+        let valid_mtu = draft.wrappedValue.valid_mtu
+        let changed = proposed != model.settings.overrides || !valid_mtu
         VStack(spacing: 0) {
             PageControls {
                 if applying { ProgressView().controlSize(.small) }
@@ -77,7 +88,7 @@ struct CoreSettingsView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!changed || proposed == nil || !valid_ranges)
+                .disabled(!changed || proposed == nil || !valid_ranges || !valid_mtu || !valid_exclusions || model.is_busy)
             }
             Form {
                 Section {
@@ -134,7 +145,7 @@ struct CoreSettingsView: View {
 
                 Section {
                     boolean_picker("Allow LAN", selection: draft.overrides.allow_lan)
-                    LANRangeEditor(ranges: draft.allowed_lan_ranges)
+                    RangeEditor(title: "Allowed LAN IP ranges", ranges: draft.allowed_lan_ranges)
                 } header: {
                     Text("Local Network")
                 } footer: {
@@ -142,6 +153,31 @@ struct CoreSettingsView: View {
                         Text("Enter one IPv4 or IPv6 CIDR range per row or remove the invalid rows.").foregroundStyle(.red)
                     } else {
                         Text("An empty list uses the subscription’s settings. Include the loopback range when using the system proxy.")
+                    }
+                }
+
+                Section {
+                    Picker("Stack", selection: draft.overrides.tun_stack) {
+                        Text("From configuration").tag(String?.none)
+                        Text("Mips").tag(Optional("mips"))
+                        Text("System").tag(Optional("system"))
+                        Text("gVisor").tag(Optional("gvisor"))
+                        Text("Mixed").tag(Optional("mixed"))
+                    }
+                    TextField("MTU (bytes)", text: draft.tun_mtu, prompt: Text("From configuration"))
+                        .monospacedDigit()
+                    boolean_picker("Auto-route", selection: draft.overrides.tun_auto_route)
+                    boolean_picker("Auto-detect interface", selection: draft.overrides.tun_auto_detect_interface)
+                    RangeEditor(title: "Route exclusions", ranges: draft.tun_exclusions)
+                } header: {
+                    Text("TUN")
+                } footer: {
+                    if !valid_mtu {
+                        Text("Enter an MTU from 1 to 65535 or leave the field blank.").foregroundStyle(.red)
+                    } else if !valid_exclusions {
+                        Text("Enter one IPv4 or IPv6 CIDR range per row.").foregroundStyle(.red)
+                    } else {
+                        Text("Exclusions replace the configured ranges. Clear the list to inherit them. Apps using System Proxy can still send excluded traffic to Clash. Changing an active tunnel may restart the core.")
                     }
                 }
             }
@@ -178,14 +214,15 @@ struct CoreSettingsView: View {
     }
 }
 
-private struct LANRangeEditor: View {
+private struct RangeEditor: View {
+    let title: String
     @Binding var ranges: [CoreDraft.LANRange]
     @FocusState private var focused_range: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("Allowed LAN IP ranges")
+                Text(title)
                 Spacer()
                 Button("Add Range", systemImage: "plus") {
                     let id = (ranges.last?.id ?? -1) + 1
@@ -198,7 +235,7 @@ private struct LANRangeEditor: View {
             }
             ForEach($ranges) { $range in
                 HStack(spacing: 8) {
-                    TextField("LAN IP range", text: $range.text, prompt: Text("192.168.1.0/24 or fd00::/8"))
+                    TextField(title, text: $range.text, prompt: Text("192.168.1.0/24 or fd00::/8"))
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .font(.system(.body, design: .monospaced))

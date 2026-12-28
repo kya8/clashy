@@ -3,12 +3,20 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
+    private enum Pane { case general, system_proxy, tun }
+    @State private var pane = Pane.general
+
     var body: some View {
-        TabView {
-            GeneralSettings()
-                .tabItem { Label("General", systemImage: "gearshape") }
-            SystemProxySettings()
-                .tabItem { Label("System Proxy", systemImage: "network") }
+        TabView(selection: $pane) {
+            Tab("General", systemImage: "gearshape", value: .general) {
+                GeneralSettings()
+            }
+            Tab("System Proxy", systemImage: "network", value: .system_proxy) {
+                SystemProxySettings()
+            }
+            Tab("TUN", systemImage: "point.3.connected.trianglepath.dotted", value: .tun) {
+                TunSettings { pane = .system_proxy }
+            }
         }
         .padding(14)
         .frame(width: 580, height: 625)
@@ -201,6 +209,29 @@ private struct SystemProxySettings: View {
     private var has_changes: Bool { draft.map { network_list($0) != model.settings.bypasses } ?? false }
 }
 
+private struct TunSettings: View {
+    @Environment(AppModel.self) private var model
+    let show_system_proxy: () -> Void
+
+    var body: some View {
+        Form {
+            Section("Startup") {
+                Toggle("Enable TUN when the Clash core starts", isOn: Binding(
+                    get: { model.settings.enable_tun_on_start == true },
+                    set: { enabled in model.change_preferences { $0.enable_tun_on_start = enabled } }
+                ))
+                .disabled(!model.storage_available)
+            }
+            Section("Privileged Helper") {
+                Text("Install, update or remove the shared helper in System Proxy settings.")
+                    .foregroundStyle(.secondary)
+                Button("Open System Proxy Settings", action: show_system_proxy)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 private struct ProxyHelperSettings: View {
     @Environment(AppModel.self) private var model
     @State private var status = "Checking helper status…"
@@ -216,14 +247,14 @@ private struct ProxyHelperSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Privileged Proxy Helper").font(.headline)
+                Text("Privileged Helper").font(.headline)
                 Spacer()
                 if checking || managing != nil { ProgressView().controlSize(.small) }
                 Button("Check Status") { Task { await refresh() } }
                 if can_manage {
                     if installed != nil {
-                        Button("Update…") { manage(.update) }
-                        Button("Remove…", role: .destructive) { manage(.remove) }
+                        Button("Update…") { manage(.update) }.disabled(model.tun_phase != .off)
+                        Button("Remove…", role: .destructive) { manage(.remove) }.disabled(model.tun_phase != .off)
                     } else {
                         Button("Install…") { manage(.install) }
                     }
@@ -245,7 +276,8 @@ private struct ProxyHelperSettings: View {
                 }
             }
             .font(.subheadline)
-            Text(status).font(.subheadline).foregroundStyle(.secondary)
+            Text(model.tun_phase == .off ? status : "Turn off TUN before updating or removing this helper.")
+                .font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .task { await refresh() }
@@ -267,7 +299,7 @@ private struct ProxyHelperSettings: View {
         installed = ProxyHelperInstallation.current
         guard let installed else {
             status = can_manage
-                ? "Install once to change the system proxy without repeated authentication."
+                ? "Install once to use TUN and change the system proxy without repeated authentication."
                 : "The helper installer is available in a certificate-signed build."
             return
         }
@@ -281,7 +313,7 @@ private struct ProxyHelperSettings: View {
         defer { checking = false }
         do {
             try await ProxyHelperClient.call()
-            status = "Helper ready"
+            status = installed.supports_tun ? "Ready for TUN and System Proxy." : "Update the helper to use TUN."
         } catch {
             status = "Helper unavailable. Check the installing account and signing certificate."
         }

@@ -116,8 +116,8 @@ struct WorkspaceView: View {
             .onGeometryChange(for: ToolbarLayout.self) { geometry in
                 // Reserve space for the longest title so controls stay put across pages.
                 switch geometry.size.width {
-                case 460...: .full
-                case 280...: .proxy
+                case 575...: .full
+                case 380...: .proxy
                 default: .icon
                 }
             } action: { toolbar_layout = $0 }
@@ -147,7 +147,11 @@ struct WorkspaceView: View {
                     ToolbarSpacer(.fixed, placement: .primaryAction)
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    proxy_button.padding(.trailing, 4)
+                    HStack(spacing: 7) {
+                        network_button(tun: true)
+                        network_button(tun: false)
+                    }
+                    .padding(.trailing, 4)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -185,27 +189,34 @@ struct WorkspaceView: View {
         }
     }
 
-    private var proxy_button: some View {
-        let enabled = model.system_proxy_on
+    private func network_button(tun: Bool) -> some View {
+        let enabled = tun ? model.tun_phase == .on : model.system_proxy_on
+        let pending = tun && (model.tun_phase == .starting || model.tun_phase == .stopping)
+        let value = tun ? model.tun_phase.rawValue : (enabled ? "On" : "Off")
         let compact = toolbar_layout == .icon
         return Button {
-            Task { await model.toggle_system_proxy() }
+            Task {
+                if tun { await model.set_tun(!enabled) }
+                else { await model.toggle_system_proxy() }
+            }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: enabled ? "checkmark.circle.fill" : "circle")
-                if !compact { Text(enabled ? "Proxy On" : "Proxy Off") }
+                if pending { ProgressView().controlSize(.mini) }
+                else if tun { Image(systemName: "point.3.connected.trianglepath.dotted") }
+                else { Image(systemName: enabled ? "checkmark.circle.fill" : "circle") }
+                if !compact { Text(tun ? "TUN \(value)" : "Proxy \(value)") }
             }
             .font(.system(size: 13, weight: .medium))
-            .frame(width: compact ? 36 : 106, height: 36)
+            .frame(width: compact ? 36 : (pending ? 126 : 106), height: 36)
             .foregroundStyle(enabled ? Color.black : .primary)
             .background(enabled ? Color.green : .secondary.opacity(0.12), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(!model.can_change_proxy || model.is_busy)
-        .accessibilityLabel("System Proxy")
-        .accessibilityValue(enabled ? "On" : "Off")
-        .help(enabled ? "Turn off the macOS system proxy" : "Turn on the macOS system proxy")
+        .disabled(!(tun ? model.has_live_core : model.can_change_proxy) || model.is_busy)
+        .accessibilityLabel(tun ? "TUN" : "System Proxy")
+        .accessibilityValue(value)
+        .help(tun ? (model.tun_error ?? model.tun_action) : (enabled ? "Turn off the macOS system proxy" : "Turn on the macOS system proxy"))
     }
 }
 
@@ -301,18 +312,26 @@ struct OverviewView: View {
                 }
                 Spacer(minLength: 0)
                 if model.has_live_core || model.system_proxy_on {
-                    Toggle("System Proxy", isOn: Binding(
-                        get: { model.system_proxy_on },
-                        set: { enabled in
-                            if enabled != model.system_proxy_on {
-                                Task { await model.toggle_system_proxy() }
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Toggle("System Proxy", isOn: Binding(
+                            get: { model.system_proxy_on },
+                            set: { enabled in
+                                if enabled != model.system_proxy_on {
+                                    Task { await model.toggle_system_proxy() }
+                                }
                             }
-                        }
-                    ))
+                        ))
+                        .disabled(!model.can_change_proxy)
+                        Toggle("TUN", isOn: Binding(
+                            get: { model.tun_phase == .on },
+                            set: { enabled in Task { await model.set_tun(enabled) } }
+                        ))
+                        .disabled(!model.has_live_core)
+                    }
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .fixedSize()
-                    .disabled(!model.can_change_proxy)
+                    .disabled(model.is_busy)
                     Divider().frame(height: 26)
                 }
                 if model.phase == .starting || model.phase == .stopping {

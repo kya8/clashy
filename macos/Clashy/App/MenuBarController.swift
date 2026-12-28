@@ -18,9 +18,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     func observe_status() async {
         // Keep observing while the workspace and Settings are both closed.
         let states = Observations { [model] in
-            (model.settings.show_menu_bar, model.settings.icon, model.phase, model.system_proxy_on)
+            (model.settings.show_menu_bar, model.settings.icon, model.phase, model.system_proxy_on, model.tun_phase)
         }
-        for await (visible, icon, phase, proxy) in states {
+        for await (visible, icon, phase, proxy, _) in states {
             guard visible else {
                 visibility = nil
                 if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -86,6 +86,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.command(model.system_proxy_on ? "Turn Off System Proxy" : "Turn On System Proxy",
                      enabled: !model.is_busy && model.can_change_proxy) { [model] in
             Task { await model.toggle_system_proxy() }
+        }
+        let enable_tun = model.tun_phase == .off
+        menu.command(model.tun_action, enabled: !model.is_busy && model.has_live_core) { [model] in
+            Task { await model.set_tun(enable_tun) }
         }
         menu.addItem(.separator())
         let running = !model.is_busy && model.has_live_core
@@ -173,7 +177,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
 private extension AppModel {
     var menu_status: String {
-        "Clash core \(phase.rawValue.lowercased()) · System proxy \(system_proxy_on ? "on" : "off")"
+        "Clash core \(phase.rawValue.lowercased()) · System proxy \(system_proxy_on ? "on" : "off") · TUN \(tun_phase.rawValue.lowercased())"
     }
 }
 
