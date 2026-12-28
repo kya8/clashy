@@ -1,5 +1,4 @@
 import AppKit
-import ClashyShared
 import AppIntents
 import SwiftUI
 import UserNotifications
@@ -9,9 +8,6 @@ enum ClashyEntry {
     @MainActor static func main() {
         umask(0o077)
         let arguments = CommandLine.arguments
-        if arguments.count == 6, arguments[1] == "--tun-core", let parent = pid_t(arguments[2]) {
-            exit(clashy.run_tun_core(parent, arguments[3], arguments[4], arguments[5]))
-        }
         if arguments.count == 4, arguments[1] == "--compile-config" {
             exit(Helper.compile(input: arguments[2], output: arguments[3]))
         }

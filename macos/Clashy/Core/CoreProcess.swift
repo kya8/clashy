@@ -18,10 +18,12 @@ enum Helper {
 
 @MainActor
 final class CoreProcess {
-    private let process = Process()
+    private let pid: pid_t
+    private let log_pipe = Pipe()
+    private var exit_source: DispatchSourceProcess?
     let binary: String
     private var stop_waiter: CheckedContinuation<Void, Never>?
-    var is_running: Bool { process.isRunning }
+    var is_running: Bool { exit_source != nil }
 
     init(binary: String, files: AppFiles, log: CoreLog, tunnel: FileHandle? = nil,
          on_exit: @escaping @MainActor (CoreProcess) async -> Void) throws {
@@ -29,35 +31,11 @@ final class CoreProcess {
             throw ClashyError("Select Clash in the sidebar and choose a valid core executable.")
         }
         self.binary = binary
-        process.currentDirectoryURL = files.core
-        if let tunnel {
-            process.executableURL = Bundle.main.executableURL
-            process.arguments = ["--tun-core", String(getpid()), binary, files.core.path, files.config.path]
-            process.standardInput = tunnel
-        } else {
-            process.executableURL = URL(filePath: binary)
-            process.arguments = ["-d", files.core.path, "-f", files.config.path]
-            process.standardInput = FileHandle.nullDevice
-        }
-        process.environment = ProcessInfo.processInfo.environment.filter {
-            !$0.key.hasPrefix("CLASH_") && $0.key != "SAFE_PATHS"
-        }
-        let supervised = tunnel != nil
-        process.terminationHandler = { [weak self] process in
-            // An abruptly killed launcher cannot close the core's utun FD.
-            // Its private process group includes the ordinary-user core.
-            if supervised, process.terminationReason == .uncaughtSignal, process.processIdentifier > 1 {
-                killpg(process.processIdentifier, SIGKILL)
-            }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                stop_waiter?.resume()
-                await on_exit(self)
-            }
-        }
+        let writer = log_pipe.fileHandleForWriting
+        pid = try Self.spawn(binary, files: files, output: writer.fileDescriptor, tunnel: tunnel)
+        try? writer.close()
 
         // Drain output on the pipe's queue without waking the main actor.
-        let log_pipe = Pipe()
         let reader = Mutex(LogReader())
         log_pipe.fileHandleForReading.readabilityHandler = { handle in
             let bytes = handle.availableData
@@ -65,25 +43,75 @@ final class CoreProcess {
             log.append(batch)
             if bytes.isEmpty { handle.readabilityHandler = nil }
         }
-        process.standardOutput = log_pipe
-        process.standardError = log_pipe
-        do {
-            try process.run()
-        } catch {
-            log_pipe.fileHandleForReading.readabilityHandler = nil
-            throw error
+        // Reap on the same queue that sends stop signals, before the PID can be reused.
+        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        exit_source = source
+        source.setEventHandler { [self] in
+            while waitpid(pid, nil, 0) == -1 && errno == EINTR {}
+            exit_source?.cancel()
+            exit_source = nil
+            stop_waiter?.resume()
+            Task { await on_exit(self) }
         }
+        source.activate()
+    }
+
+    private static func spawn(_ binary: String, files: AppFiles, output: Int32, tunnel: FileHandle?) throws -> pid_t {
+        func check(_ error: Int32) throws {
+            if error != 0 { throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO) }
+        }
+
+        var actions: posix_spawn_file_actions_t?
+        try check(posix_spawn_file_actions_init(&actions))
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        func map_descriptor(_ fd: Int32, to target: Int32) throws {
+            // dup2(fd, fd) leaves FD_CLOEXEC set on macOS.
+            if fd == target {
+                try check(posix_spawn_file_actions_addinherit_np(&actions, fd))
+            } else {
+                try check(posix_spawn_file_actions_adddup2(&actions, fd, target))
+            }
+        }
+        try check(posix_spawn_file_actions_addchdir(&actions, files.core.path))
+        try check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+        try map_descriptor(output, to: STDOUT_FILENO)
+        try map_descriptor(output, to: STDERR_FILENO)
+        if let tunnel {
+            // Only the child gets the utun socket at the descriptor named in its config.
+            try map_descriptor(tunnel.fileDescriptor, to: TunSession.descriptor)
+        }
+
+        var attrs: posix_spawnattr_t?
+        try check(posix_spawnattr_init(&attrs))
+        defer { posix_spawnattr_destroy(&attrs) }
+        var signals = sigset_t()
+        sigaddset(&signals, SIGTERM)
+        try check(posix_spawnattr_setsigdefault(&attrs, &signals))
+        try check(posix_spawnattr_setflags(&attrs, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF)))
+
+        let args = [binary, "-d", files.core.path, "-f", files.config.path].map { strdup($0) } + [nil]
+        let env = ProcessInfo.processInfo.environment.filter {
+            !$0.key.hasPrefix("CLASH_") && $0.key != "SAFE_PATHS"
+        }.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer {
+            for value in args { free(value) }
+            for value in env { free(value) }
+        }
+        guard !args.dropLast().contains(nil), !env.dropLast().contains(nil) else { throw POSIXError(.ENOMEM) }
+        var child: pid_t = 0
+        try check(posix_spawn(&child, binary, &actions, &attrs, args, env))
+        return child
     }
 
     func stop() async {
-        guard process.isRunning else { return }
-        let force_stop = Task { [process] in
+        guard is_running else { return }
+        let force_stop = Task {
             try await Task.sleep(for: .seconds(3))
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            if is_running { kill(pid, SIGKILL) }
         }
         await withCheckedContinuation { continuation in
             stop_waiter = continuation
-            process.terminate()
+            kill(pid, SIGTERM)
         }
         force_stop.cancel()
         stop_waiter = nil

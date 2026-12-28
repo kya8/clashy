@@ -198,10 +198,9 @@ UDP datagrams before delivering them to that stack.
 ## macOS
 
 The signed app reserves a fresh `utun` socket over XPC with the existing
-[proxy helper][mac-helper]. An unprivileged [supervisor][launcher] maps
-the socket from stdin to descriptor 3 in the new core and watches the
-app and child with `kqueue`. If the app exits, it terminates the child
-so the tunnel cannot outlive the app.
+[proxy helper][mac-helper]. Clashy [launches the core directly][launcher]
+as the current user. A `posix_spawn` file action maps the socket to
+descriptor 3 in the child without changing the app's own descriptors.
 
 The [session][mac-session] starts with TUN disabled. Clashy reads the
 core's effective network settings, asks the helper to prepare the link,
@@ -240,7 +239,7 @@ On Linux, check both packet formats and segmented UDP on all four stacks.
 [network]: ../linux/helper/network.go
 [linux-patch]: ../linux/packaging/sing-tun.patch
 [mac-helper]: ../macos/ProxyHelper/ProxyHelperMain.swift
-[launcher]: ../macos/Support/ClashyShared/CoreLauncher.hpp
+[launcher]: ../macos/Clashy/Core/CoreProcess.swift
 [mac-session]: ../macos/Clashy/Core/TunSession.swift
 [mac-network]: ../macos/ProxyHelper/Tunnel.swift
 [build]: ../scripts/prepare-mihomo.py

@@ -1,7 +1,6 @@
 module ClashyShared {
     requires cplusplus
     header "Configuration.hpp"
-    header "CoreLauncher.hpp"
     header "Monitoring.hpp"
     export *
 }
