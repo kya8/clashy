@@ -47,7 +47,10 @@ class Indicator final : public Tray {
 
     void build() {
         items.clear();
-        items.emplace_back();
+        // A panel can deliver a click from the previous layout after TUN
+        // recovery. Reserve separate IDs for enabling and disabling it.
+        constexpr int root = 0, tun_on = 1, tun_off = 2;
+        items.resize(tun_off + 1);
         auto insert = [&](int parent,string name,std::function<void()> run = {},int active = -1) {
             int id = items.size();
             items[parent].children.push_back(id);
@@ -61,6 +64,13 @@ class Indicator final : public Tray {
         insert(0,"Open Clashy",[this] { app.open(); });
         insert(0,s.running ? "Stop Clash" : "Start Clash",job(Client::toggle_core()));
         insert(0,"System Proxy",[this] { app.toggle_proxy(); },s.proxy);
+        int id = s.tun ? tun_off : tun_on;
+        items[root].children.push_back(id);
+        auto& tun = items[id];
+        tun.title = s.tun_transition.empty() ? "TUN" : utf8(s.tun_transition)+" TUN…";
+        tun.active = s.tun;
+        if (s.running && s.tun_transition.empty())
+            tun.run = [this,enabled=!s.tun] { app.set_tun(enabled); };
         auto mode = insert(0,"Routing");
         for (int i=0; i<3; ++i)
             insert(mode,utf8(wstring(modes[i])),job(Client::set_mode(i)),i == s.displayed_mode());
@@ -152,7 +162,9 @@ class Indicator final : public Tray {
 
     string status() const {
         if (app.state.proxy && !app.state.running) return "Proxy on with Clash stopped";
-        return !app.state.running ? "Clash stopped" : app.state.proxy ? "Running · Proxy on" : "Running · Proxy off";
+        if (!app.state.running) return "Clash stopped";
+        string title = app.state.proxy ? "Running · Proxy on" : "Running · Proxy off";
+        return title + (app.state.tun ? " · TUN on" : app.state.tun_error.empty() ? "" : " · TUN failed");
     }
 
     GVariant* icon() const {

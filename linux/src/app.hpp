@@ -94,7 +94,7 @@ struct App {
     wstring page = L"Home";
     RuleQuery query;
     uint64_t generation{};
-    bool shown{}, loaded{}, syncing{}, quitting{}, proxy_pending{}, open_on_load{}, failed{};
+    bool shown{}, loaded{}, syncing{}, quitting{}, proxy_pending{}, tun_pending{}, open_on_load{}, failed{};
     string pending_warning;
     std::map<wstring,GtkListBoxRow*> sidebar;
 
@@ -128,6 +128,7 @@ struct App {
     void warn(string const& message);
     void ask(string title, string body, const char* action, std::function<void(bool)> answer);
     void toggle_proxy();
+    void set_tun(bool enabled);
     void change_page(wstring name);
     void observe(bool reload = true);
     void build_window();

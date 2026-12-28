@@ -271,6 +271,18 @@ void App::render_options() {
     string ranges;
     for (auto const& cidr : o.allowed_ranges()) ranges += (ranges.empty() ? "" : "; ") + cidr;
     auto allowed = field(list,"Allowed networks",entry(ranges,"CIDRs separated by semicolons"));
+    list = group(core_form,"TUN");
+    auto stack_it = std::ranges::find(tun_stack_keys,o.tun_stack);
+    auto stack = field(list,"Stack",choice({"From configuration","Mips","System","gVisor","Mixed"},
+        stack_it == tun_stack_keys.end() ? 0 : stack_it-tun_stack_keys.begin()+1));
+    auto mtu = field(list,"MTU",entry(port_text(o.tun_mtu),"From configuration"));
+    auto routes = option("Auto-route",o.tun_auto_route);
+    auto detect = option("Auto-detect interface",o.tun_auto_detect_interface);
+    auto strict = option("Strict route",o.tun_strict_route);
+    string exclusions;
+    for (auto const& cidr : o.tun_exclusions) exclusions += (exclusions.empty() ? "" : "; ") + cidr;
+    auto excluded = field(list,"Route exclusions",entry(exclusions,"CIDRs separated by semicolons"));
+    add(list,label("Leave blank to use exclusions from the configuration.","dim-label"));
     auto actions = row();
     gtk_widget_set_halign(actions,GTK_ALIGN_END);
     add(actions,button("Revert",[this] { form_settings.reset(); render_options(); }));
@@ -287,6 +299,16 @@ void App::render_options() {
             next.tcp = flag_value(index(tcp));
             next.lan = flag_value(index(lan));
             for (auto& network : network_list(wide(value(allowed)))) next.add_allowed(utf8(network));
+            if (int i = index(stack)) next.tun_stack = tun_stack_keys.at(i-1);
+            next.tun_mtu = parse_mtu(value(mtu));
+            next.tun_auto_route = flag_value(index(routes));
+            next.tun_auto_detect_interface = flag_value(index(detect));
+            next.tun_strict_route = flag_value(index(strict));
+            for (auto& network : network_list(wide(value(excluded)))) {
+                auto cidr = utf8(network);
+                (void)Prefix(cidr);
+                next.tun_exclusions.push_back(std::move(cidr));
+            }
             submit(Client::configure(std::move(next)),[this] {
                 adw_toast_overlay_add_toast(ADW_TOAST_OVERLAY(widget("toasts")),adw_toast_new("Applied core settings"));
             });
@@ -324,6 +346,33 @@ void App::preferences() {
     add(list,button("Reset Bypass List",[bypass] {
         gtk_editable_set_text(GTK_EDITABLE(bypass),utf8(Preferences{}.bypass).c_str());
     }));
+    list = group(form.body,"TUN");
+    auto enable_tun = add_check("Enable TUN when the Clash core starts",p.enable_tun);
+    auto actions = row();
+    auto install = gtk_button_new();
+    auto remove = gtk_button_new_with_label("Remove Helper…");
+    auto update = [=,this](bool installed) {
+        gtk_button_set_label(GTK_BUTTON(install),installed ? "Update Helper…" : "Install Helper…");
+        gtk_widget_set_visible(remove,installed);
+        gtk_widget_set_sensitive(actions,!state.tun && state.tun_transition.empty());
+    };
+    for (auto control : {install,remove}) {
+        add(actions,control);
+        on(control,"clicked",[this,actions,update,enable=control==install] {
+            gtk_widget_set_sensitive(actions,false);
+            g_object_ref(actions);
+            client->submit(Client::manage_tun(enable),[this,actions,update,enable](wstring error) {
+                post([this,actions,update,enable,error=std::move(error)] {
+                    Ref<GtkWidget> guard(actions);
+                    update(error.empty() ? enable : state.tun_helper_installed);
+                    if (!error.empty()) warn(utf8(error));
+                });
+            });
+        });
+    }
+    update(state.tun_helper_installed);
+    add(list,actions);
+    add(list,label("Stop TUN before changing the helper. Administrator approval is required.","dim-label"));
     list = group(form.body,"Sidebar");
     std::map<GtkWidget*,std::pair<wstring,GtkWidget*>> entries;
     for (auto const& key : p.sidebar) {
@@ -349,6 +398,7 @@ void App::preferences() {
         prefs.minimized = checked(minimized);
         prefs.direct_fetch = checked(direct);
         prefs.enable_proxy = checked(enable);
+        prefs.enable_tun = checked(enable_tun);
         prefs.restore_proxy = checked(restore);
         prefs.bypass = wide(value(bypass));
         prefs.theme = index(theme);

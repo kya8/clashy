@@ -121,6 +121,37 @@ void App::toggle_proxy() {
     });
 }
 
+void App::set_tun(bool enabled) {
+    if (quitting || tun_pending || enabled == state.tun || !state.running || !state.tun_transition.empty()) return;
+    tun_pending = true;
+    refresh();
+    auto complete = [this](wstring error) {
+        post([this,error=std::move(error)] {
+            tun_pending = false;
+            refresh();
+            if (!error.empty()) warn(utf8(error));
+        });
+    };
+    if (!enabled || state.tun_helper_installed) return client->submit(Client::set_tun(enabled),complete);
+    if (!shown) open();
+    auto dialog = adw_alert_dialog_new("Install the TUN helper?",
+        "Clashy needs administrator approval to set up the tunnel and its routes. Enabling TUN restarts the core.");
+    auto alert = ADW_ALERT_DIALOG(dialog);
+    adw_alert_dialog_add_responses(alert,"cancel","Cancel","install","Install and Enable",nullptr);
+    adw_alert_dialog_set_response_appearance(alert,"install",ADW_RESPONSE_SUGGESTED);
+    adw_alert_dialog_set_close_response(alert,"cancel");
+    on<void,const char*>(alert,"response",[this,complete](const char* response) {
+        if (response != "install"sv) return complete({});
+        client->submit(Client::manage_tun(true),[this,complete](wstring error) {
+            post([this,complete,error=std::move(error)] {
+                if (quitting || !error.empty() || state.tun || !state.running) return complete(error);
+                client->submit(Client::set_tun(true),complete);
+            });
+        });
+    });
+    adw_dialog_present(dialog,GTK_WIDGET(window));
+}
+
 void App::change_page(wstring name) {
     if (!shown) open();
     if (page == name) return;
@@ -150,6 +181,12 @@ void App::build_window() {
     on<gboolean>(window,"close-request",[this] { hide(); return TRUE; });
     on(widget("core"),"clicked",[this] { submit(Client::toggle_core()); });
     on(widget("proxy"),"clicked",[this] { toggle_proxy(); });
+    on(widget("tun"),"clicked",[this] { set_tun(!state.tun); });
+    on<gboolean,gboolean>(widget("tun_switch"),"state-set",[this](gboolean enabled) -> gboolean {
+        if (syncing) return FALSE;
+        set_tun(enabled);
+        return TRUE;
+    });
     on<gboolean,gboolean>(widget("proxy_switch"),"state-set",[this](gboolean) -> gboolean {
         if (syncing) return FALSE;
         toggle_proxy();
@@ -258,6 +295,20 @@ void App::refresh(bool navigation) {
     gtk_switch_set_active(GTK_SWITCH(widget("proxy_switch")),state.proxy);
     gtk_switch_set_state(GTK_SWITCH(widget("proxy_switch")),state.proxy);
     update_proxy_controls(*this);
+    auto tun = widget("tun");
+    auto caption = !state.tun_transition.empty() ? utf8(state.tun_transition)+" TUN…" :
+        state.tun ? "TUN On" : "TUN Off";
+    gtk_button_set_label(GTK_BUTTON(tun),caption.c_str());
+    toggle_style(tun,"active",state.tun);
+    toggle_style(tun,"error",!state.tun_error.empty());
+    auto tip = !state.running ? "Start Clash to enable TUN." : !state.tun_error.empty() ?
+        utf8(state.tun_error) : state.tun ? "Disable TUN" : "Enable TUN and restart the core";
+    for (auto control : {tun,widget("tun_switch")}) {
+        gtk_widget_set_sensitive(control,!busy && state.running && !tun_pending && state.tun_transition.empty());
+        gtk_widget_set_tooltip_text(control,tip.c_str());
+    }
+    gtk_switch_set_active(GTK_SWITCH(widget("tun_switch")),state.tun);
+    gtk_switch_set_state(GTK_SWITCH(widget("tun_switch")),state.tun);
     auto sub = settings.current();
     set_label(widget("detail0"),sub ? utf8(sub->name) : "No subscription");
     set_label(widget("hint0"),sub ? updated(sub->updated_seconds()) : "Add a URL or file");
@@ -333,6 +384,7 @@ void App::receive(Update update, SessionRows rows) {
         auto& next = *update.state;
         auto tray_changed = !tray || old.icon != prefs.icon || old.tray_proxies != prefs.tray_proxies ||
             next.running != state.running || next.proxy != state.proxy || next.status.mode != state.status.mode ||
+            next.tun != state.tun || next.tun_transition != state.tun_transition || next.tun_error != state.tun_error ||
             next.settings.options.mode != state.settings.options.mode ||
             next.settings.active != state.settings.active || (prefs.tray_proxies && next.proxies.groups != state.proxies.groups) ||
             !std::ranges::equal(next.settings.subscriptions,state.settings.subscriptions,[](auto& a, auto& b) {
