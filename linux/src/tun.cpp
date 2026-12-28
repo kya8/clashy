@@ -40,7 +40,7 @@ string network_settings(Json const& tun) {
         {"Addresses",ranges({"inet4-address","inet6-address"})},
         {"Routes",ranges({"route-address","inet4-route-address","inet6-route-address"})},
         {"Exclude",ranges({"route-exclude-address","inet4-route-exclude-address","inet6-route-exclude-address"})},
-        {"AutoRoute",automatic},{"Strict",tun.value("strict-route",false)},
+        {"AutoRoute",automatic},{"Strict",tun.value("strict-route",false)},{"GSO",tun.value("gso",false)},
         {"DNS",dns.empty() ? automatic : dns != "disabled"},{"MTU",mtu ? mtu : 9000}
     };
     return config.dump();
@@ -99,7 +99,7 @@ int TunSession::prepare(Json const& tun) {
     error.check();
     GUnixFDList* raw{};
     auto result = g_dbus_connection_call_with_unix_fd_list_sync(bus.get(),service,path,service,"Prepare",
-        g_variant_new("(us)",1u,settings.c_str()),G_VARIANT_TYPE("(h)"),G_DBUS_CALL_FLAGS_NONE,
+        g_variant_new("(us)",2u,settings.c_str()),G_VARIANT_TYPE("(h)"),G_DBUS_CALL_FLAGS_NONE,
         10000,nullptr,&raw,nullptr,error);
     Ref<GUnixFDList> descriptors(raw);
     if (g_error_matches(error.value,G_DBUS_ERROR,G_DBUS_ERROR_ACCESS_DENIED) ||

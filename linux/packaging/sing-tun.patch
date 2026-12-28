@@ -1,0 +1,107 @@
+--- a/tun_linux.go
++++ b/tun_linux.go
+@@ -71,6 +71,9 @@
+ 			tunFd:   options.FileDescriptor,
+ 			tunFile: os.NewFile(uintptr(options.FileDescriptor), "tun"),
+ 			options: options,
++		}
++		if err := nativeTun.configureInherited(); err != nil {
++			return nil, E.Errors(err, nativeTun.tunFile.Close())
+ 		}
+ 	}
+ 	return nativeTun, nil
+@@ -369,16 +372,7 @@
+ 		return err
+ 	}
+ 
+-	if t.vnetHdr && len(t.options.Inet4Address) > 0 {
+-		err = t.probeTCPGRO()
+-		if err != nil {
+-			t.gro.disableTCPGRO()
+-			t.gro.disableUDPGRO()
+-			if t.options.Logger != nil {
+-				t.options.Logger.Warn(E.Cause(err, "disabled TUN TCP & UDP GRO due to GRO probe error"))
+-			}
+-		}
+-	}
++	t.probeGRO()
+ 
+ 	if t.options.IPRoute2TableIndex == 0 {
+ 		for {
+@@ -419,13 +413,58 @@
+ 	return nil
+ }
+ 
++// The device owner already configured the link, addresses and routes.
++// Offload setup also initializes private buffers in the process doing I/O.
++func (t *NativeTun) configureInherited() error {
++	ifr, err := unix.NewIfreq(t.options.Name)
++	if err != nil {
++		return err
++	}
++	if err = unix.IoctlIfreq(t.tunFd, unix.TUNGETIFF, ifr); err != nil {
++		return os.NewSyscallError("TUNGETIFF", err)
++	}
++	flags := ifr.Uint16()
++	if flags&(unix.IFF_TUN|unix.IFF_NO_PI) != unix.IFF_TUN|unix.IFF_NO_PI ||
++		(flags&unix.IFF_VNET_HDR != 0) != t.options.GSO {
++		return E.New("unexpected inherited TUN packet format")
++	}
++	if !t.options.GSO {
++		return nil
++	}
++	size, err := unix.IoctlGetInt(t.tunFd, unix.TUNGETVNETHDRSZ)
++	if err != nil {
++		return os.NewSyscallError("TUNGETVNETHDRSZ", err)
++	}
++	if size != virtioNetHdrLen {
++		return E.New("unexpected inherited TUN virtio header length: ", size)
++	}
++	if err = t.enableGSO(); err != nil {
++		return err
++	}
++	t.probeGRO()
++	return nil
++}
++
++func (t *NativeTun) probeGRO() {
++	if t.vnetHdr && len(t.options.Inet4Address) > 0 {
++		err := t.probeTCPGRO()
++		if err != nil {
++			t.gro.disableTCPGRO()
++			t.gro.disableUDPGRO()
++			if t.options.Logger != nil {
++				t.options.Logger.Warn(E.Cause(err, "disabled TUN TCP & UDP GRO due to GRO probe error"))
++			}
++		}
++	}
++}
++
+ func (t *NativeTun) enableGSO() error {
+ 	vnetHdrEnabled, err := checkVNETHDREnabled(t.tunFd, t.options.Name)
+ 	if err != nil {
+ 		return E.Cause(err, "enable offload: check IFF_VNET_HDR enabled")
+ 	}
+ 	if !vnetHdrEnabled {
+-		return E.Cause(err, "enable offload: IFF_VNET_HDR not enabled")
++		return E.New("enable offload: IFF_VNET_HDR not enabled")
+ 	}
+ 	err = setTCPOffload(t.tunFd)
+ 	if err != nil {
+--- a/tun_linux_gvisor.go
++++ b/tun_linux_gvisor.go
+@@ -87,6 +87,14 @@
+ 
+ func (t *NativeTun) NewEndpoint() (stack.LinkEndpoint, stack.NICOptions, error) {
+ 	if t.vnetHdr {
++		if t.options.FileDescriptor != 0 {
++			// The gVisor FD endpoint discards the virtio header. Let the
++			// kernel split UDP datagrams before delivering them to it.
++			if err := setTCPOffload(t.tunFd); err != nil {
++				return nil, stack.NICOptions{}, err
++			}
++			t.gro.disableUDPGRO()
++		}
+ 		ep, err := fdbased.New(&fdbased.Options{
+ 			ProcessorsPerChannel: t.options.EXP_ProcessorsPerChannel,
+ 			FDs:                  []int{t.tunFd},

@@ -26,6 +26,7 @@ type settings struct {
 	AutoRoute bool
 	Strict    bool
 	DNS       bool
+	GSO       bool
 }
 
 const (
@@ -83,7 +84,11 @@ func (t *tunnel) prepare() error {
 	if err != nil {
 		return err
 	}
-	ifr.SetUint16(unix.IFF_TUN | unix.IFF_NO_PI | unix.IFF_TUN_EXCL)
+	flags := uint16(unix.IFF_TUN | unix.IFF_NO_PI | unix.IFF_TUN_EXCL)
+	if t.GSO {
+		flags |= unix.IFF_VNET_HDR
+	}
+	ifr.SetUint16(flags)
 	if err = unix.IoctlIfreq(fd, unix.TUNSETIFF, ifr); err != nil {
 		return err
 	}

@@ -12,7 +12,10 @@ mkdir -p "$out"
 cd "$project/third_party/mihomo"
 tag=$(git describe --tags --exact-match --match 'v[0-9]*')
 export GOWORK=off GOTOOLCHAIN=local GOOS=linux CGO_ENABLED=0 GOARCH="$arch"
-flags=(-mod=readonly -buildvcs=false -trimpath -tags with_gvisor)
+stage="$project/build/linux/$arch/tun"
+python3 "$project/scripts/prepare-mihomo.py" "$stage"
+flags=(-mod=readonly -buildvcs=false -trimpath -tags with_gvisor
+       "-modfile=$stage/go.mod" "-overlay=$stage/overlay.json")
 go build "${flags[@]}" \
   -ldflags "-s -w -X github.com/metacubex/mihomo/constant.Version=$tag" \
   -o "$out/mihomo" .

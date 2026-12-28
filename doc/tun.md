@@ -97,6 +97,10 @@ supports static route exclusions. On macOS and Linux, use CIDRs instead
 of route address sets. The Linux helper also rejects `auto-redirect`
 and interface, user ID and port filters.
 
+On Linux, set `tun.gso` to `true` in the configuration or a YAML overwrite
+to enable packet batching with the bundled core. Leave it off with stock
+Mihomo, which expects plain IP packets on the inherited TUN descriptor.
+
 ### Keep a local network outside TUN
 
 Enter IP ranges in CIDR notation under **Route exclusions**. For a

@@ -129,6 +129,7 @@ class Core final : public CoreBackend {
     fs::path binary, dir;
     TunSession tunnel;
     static constexpr int tun_fd = 3;
+    bool supports_tun_gso{}, tun_gso{};
     bool active_tun{}, replacing_tun{}, pending_reload{};
     std::stop_token cancellation;
     std::mutex log_mutex;
@@ -323,7 +324,7 @@ void Core::launch(string const& config, int descriptor) {
     while (std::chrono::steady_clock::now() < deadline && !cancellation.stop_requested()) {
         if (poll(&fd,1,80) > 0) throw runtime_error("Clash exited during startup. Check Logs for details.");
         if (!owns_listener(port,L"127.0.0.1")) continue;
-        get("/version");
+        supports_tun_gso = get("/version").value("clashy-tun-gso",false);
         return;
     }
     throw runtime_error("The Clash controller did not become ready.");
@@ -366,6 +367,8 @@ void Core::verify_tun() {
         if (!tunnel.healthy()) throw runtime_error("The TUN session was lost.");
         auto tun = get("/configs").at("tun");
         if (tun.value("enable",false) && tun.value("file-descriptor",0) == tun_fd) {
+            if (tun.value("gso",false) != tun_gso || (tun_gso && !supports_tun_gso))
+                throw runtime_error("The restarted core did not accept the requested TUN packet format.");
             // A core may report the requested options even if startup failed.
             // Check that the process still holds our attached TUN descriptor.
             auto info = fs::path("/proc") / std::to_string(child) / "fdinfo" / std::to_string(tun_fd);
@@ -382,8 +385,14 @@ void Core::verify_tun() {
 void Core::attach(string_view yaml) {
     auto current = get("/configs");
     if (!current.contains("tun")) throw runtime_error("The selected core does not expose TUN support.");
-    dns_mode = current.at("tun").value("dns-mode","");
-    Fd descriptor(tunnel.prepare(current.at("tun")));
+    auto const& tun = current.at("tun");
+    // Virtio headers change the packet format. Only request them when both
+    // the profile and the core explicitly support GSO on inherited devices.
+    tun_gso = tun.value("gso",false);
+    if (tun_gso && !supports_tun_gso)
+        throw runtime_error("TUN GSO requires a compatible core. Choose the bundled core or disable tun.gso.");
+    dns_mode = tun.value("dns-mode","");
+    Fd descriptor(tunnel.prepare(tun));
     auto config = setting_tun(yaml,true,tun_fd,true);
     terminate();
     launch(config,descriptor.value);

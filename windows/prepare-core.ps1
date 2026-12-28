@@ -18,7 +18,7 @@ $env:GOARCH = if ($Arch -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $flags = '-mod=readonly', '-buildvcs=false', '-trimpath', '-tags', 'with_gvisor'
 $stage = "$PSScriptRoot/../build/windows/tun/$Arch-$([guid]::NewGuid())"
 try {
-    python -X utf8 "$PSScriptRoot/tun/prepare.py" $stage
+    python -X utf8 "$PSScriptRoot/../scripts/prepare-mihomo.py" $stage
     $flags += "-modfile=$stage/go.mod", "-overlay=$stage/overlay.json"
     $notices = "$PSScriptRoot/../scripts/mihomo-notices.py"
     if ($Helper) {

@@ -1,4 +1,4 @@
-"""Stage the Windows Go build without changing the submodule or Go cache."""
+"""Stage Clashy TUN patches without changing the submodule or Go cache."""
 
 import json
 import os
@@ -7,9 +7,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-here = Path(__file__).resolve().parent
+project = Path(__file__).resolve().parents[1]
 stage = Path(sys.argv[1]).resolve()
 module = "github.com/metacubex/sing-tun"
+target = os.environ["GOOS"]
+if target == "windows":
+    here = project / "windows/tun"
+    extra = ("pipe_windows.go", "rings_windows.go", "shared_windows.go")
+    marker = "openSharedTun"
+    capability = '"clashy-tun": 2'
+elif target == "linux":
+    here = project / "linux/packaging"
+    extra = ()
+    marker = "configureInherited"
+    capability = '"clashy-tun-gso": true'
+else:
+    sys.exit(f"No TUN patch for {target}")
 
 source = subprocess.check_output(
     ["go", "list", "-mod=readonly", "-f", "{{.Dir}}", module], text=True
@@ -26,9 +39,9 @@ subprocess.run(
     check=True,
     input=(here / "sing-tun.patch").read_text(encoding="utf-8").encode("utf-8"),
 )
-if "openSharedTun" not in (tun / "tun_windows.go").read_text(encoding="utf-8"):
-    sys.exit("Could not apply the Windows TUN patch")
-for name in ("pipe_windows.go", "rings_windows.go", "shared_windows.go"):
+if marker not in (tun / f"tun_{target}.go").read_text(encoding="utf-8"):
+    sys.exit(f"Could not apply the {target} TUN patch")
+for name in extra:
     shutil.copyfile(here / name, tun / name)
 for name in ("go.mod", "go.sum"):
     shutil.copyfile(name, stage / name)
@@ -44,10 +57,10 @@ original = Path("hub/route/server.go").resolve()
 server = original.read_text(encoding="utf-8")
 needle = 'render.M{"meta": C.Meta, "version": C.Version}'
 if server.count(needle) != 1:
-    sys.exit("Review the Windows TUN capability patch for this core")
+    sys.exit("Review the TUN capability patch for this core")
 replacement = stage / original.name
 replacement.write_text(
-    server.replace(needle, needle[:-1] + ', "clashy-tun": 2}'), encoding="utf-8"
+    server.replace(needle, needle[:-1] + ", " + capability + "}"), encoding="utf-8"
 )
 (stage / "overlay.json").write_text(
     json.dumps({"Replace": {str(original): str(replacement)}}), encoding="utf-8"

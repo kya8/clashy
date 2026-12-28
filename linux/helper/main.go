@@ -50,7 +50,7 @@ func ownerMatch(sender dbus.Sender) []dbus.MatchOption {
 func (s *service) Prepare(sender dbus.Sender, version uint32, config string) (dbus.UnixFD, *dbus.Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if version != 1 {
+	if version != 2 {
 		return -1, failure(errors.New("update the Clashy TUN helper in Settings"))
 	}
 	if s.owner != "" || len(config) > 32768 {
