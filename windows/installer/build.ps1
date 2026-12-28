@@ -55,7 +55,7 @@ function Write-FileElements([string[]] $Paths) {
     }
 }
 
-# Windows Installer needs a stable component and per-user registry key path
+# Windows Installer needs a stable component and registry key path
 # for each directory, including WinUI's localized resource directories.
 function Write-DirectoryElements([string] $Parent, [string[]] $Paths) {
     $groups = $Paths | Group-Object { $_.Substring($Parent.Length).Split('\')[0] }
@@ -68,7 +68,7 @@ function Write-DirectoryElements([string] $Parent, [string[]] $Paths) {
         $children = $group.Group.Where({ $_.Substring($folder.Length).Contains('\') }, 'Split')
         '<Directory Id="{0}" Name="{1}">' -f $id, [Security.SecurityElement]::Escape($leaf)
         '<Component Id="{0}" Guid="{1}">' -f $id, $guid
-        '<RegistryValue Root="HKCU" Key="Software\Clashy\Installer" Name="{0}" Type="integer" Value="1" KeyPath="yes" />' -f $id
+        '<RegistryValue Root="HKMU" Key="Software\Clashy\Installer" Name="{0}" Type="integer" Value="1" KeyPath="yes" />' -f $id
         '<RemoveFolder Id="{0}" On="uninstall" />' -f $id
         Write-FileElements $children[1]
         '</Component>'

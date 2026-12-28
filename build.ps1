@@ -80,11 +80,12 @@ with git submodule update --init. The TUN helper requires Go and Python.
 
 Unsigned builds produce a portable ZIP. Set MIHOMO_BINARY to a matching core
 executable next to LICENSE.txt and Notices.txt to also build a -with-core ZIP
-and a per-user MSI. Use -WithCoreOnly to skip the ZIP without the core.
+and an MSI. Use -WithCoreOnly to skip the ZIP without the core.
 Local app builds include the core when set.
 The MSI requires MIHOMO_BINARY and restores WiX via NuGet. It includes WinUI
-and the C++ runtime. For silent installs, pass INSTALLCORE=0 to skip the Clash
-core or DESKTOPSHORTCUT=1 to add a desktop shortcut.
+and the C++ runtime. The MSI installs for the current user by default.
+For silent installs, pass ALLUSERS=1 to install for everyone, INSTALLCORE=0
+to skip the Clash core or DESKTOPSHORTCUT=1 to add a desktop shortcut.
 '@
     return
 }

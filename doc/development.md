@@ -45,7 +45,8 @@ Run `Clashy.exe` from `build/windows/<arch>/Debug/`. The default target
 matches the host. Use `-Arch x64` or `-Arch ARM64` to select a target.
 
 `.\build.ps1 unsigned` writes a portable ZIP to `build/windows/ci/`.
-Set `MIHOMO_BINARY` to also build a ZIP with Mihomo and a per-user MSI.
+Set `MIHOMO_BINARY` to also build a ZIP with Mihomo and an MSI that
+supports per-user and all-users installations.
 Use `-Format zip` or `-Format msi` to select one format.
 
 ## Bundling Mihomo

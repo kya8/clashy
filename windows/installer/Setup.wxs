@@ -2,6 +2,9 @@
   <Fragment>
     <WixVariable Id="WixUIBannerBmp" Value="$(Payload)\Banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(Payload)\Dialog.bmp" />
+    <Property Id="InstallScope" Value="user" />
+    <SetProperty Id="InstallScope" Value="machine" After="AppSearch" Sequence="ui"
+                 Condition="HKLM_FOLDER OR ALLUSERS = 1" />
     <UI Id="ClashyUI">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
       <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
@@ -16,19 +19,37 @@
         <Control Id="Version" Type="Text" X="18" Y="23" Width="280" Height="15" Transparent="yes"
                  Text="Version [ProductVersion]  ·  $(sys.BUILDARCH)" />
         <Control Id="HeaderLine" Type="Line" X="0" Y="44" Width="370" Height="1" />
-        <Control Id="Description" Type="Text" X="18" Y="60" Width="334" Height="25"
-                 Text="Clashy will be installed for your account and added to the Start menu." />
-        <Control Id="FolderLabel" Type="Text" X="18" Y="88" Width="334" Height="14"
-                 Text="{\WixUI_Font_Title}Installation folder" />
-        <Control Id="Location" Type="Text" X="18" Y="103" Width="334" Height="26"
-                 Text="[INSTALLFOLDER]" />
-        <Control Id="Core" Type="CheckBox" X="18" Y="134" Width="334" Height="17"
+        <Control Id="ScopeLabel" Type="Text" X="18" Y="53" Width="334" Height="14"
+                 Text="{\WixUI_Font_Title}Who can use Clashy?" />
+        <Control Id="Scope" Type="RadioButtonGroup" X="18" Y="69" Width="334" Height="35"
+                 Property="InstallScope" DisableCondition="HKCU_FOLDER OR HKLM_FOLDER">
+          <RadioButtonGroup Property="InstallScope">
+            <RadioButton Value="user" X="0" Y="0" Width="334" Height="15" Text="Just &amp;me" />
+            <RadioButton Value="machine" X="0" Y="18" Width="334" Height="15"
+                         Text="&amp;Everyone on this computer (requires administrator approval)" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="UserLocation" Type="Text" X="30" Y="107" Width="322" Height="24"
+                 Text="[%LOCALAPPDATA]\Programs\Clashy"
+                 ShowCondition="InstallScope = &quot;user&quot;" HideCondition="InstallScope = &quot;machine&quot;" />
+        <Control Id="MachineLocation" Type="Text" X="30" Y="107" Width="322" Height="24"
+                 Text="[%ProgramW6432]\Clashy Desktop"
+                 ShowCondition="InstallScope = &quot;machine&quot;" HideCondition="InstallScope = &quot;user&quot;" />
+        <Control Id="Options" Type="Text" X="18" Y="132" Width="334" Height="14"
+                 Text="{\WixUI_Font_Title}Options" />
+        <Control Id="Core" Type="CheckBox" X="18" Y="147" Width="334" Height="17"
                  Property="INSTALLCORE" CheckBoxValue="1" Text="Install the &amp;Clash core" />
-        <Control Id="Desktop" Type="CheckBox" X="18" Y="155" Width="334" Height="17"
+        <Control Id="Desktop" Type="CheckBox" X="18" Y="165" Width="334" Height="17"
                  Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a &amp;desktop shortcut" />
         <Control Id="Divider" Type="Line" X="0" Y="189" Width="370" Height="1" />
+        <Control Id="UpgradeNote" Type="Text" X="18" Y="198" Width="190" Height="28"
+                 Text="To change who can use Clashy, uninstall the current copy first."
+                 HideCondition="NOT HKCU_FOLDER AND NOT HKLM_FOLDER" />
         <Control Id="Install" Type="PushButton" X="218" Y="201" Width="66" Height="20"
                  Text="&amp;Install" Default="yes">
+          <Publish Property="ALLUSERS" Value="1" Condition="InstallScope = &quot;machine&quot;" />
+          <Publish Property="MSIINSTALLPERUSER" Value="1" Condition="InstallScope = &quot;user&quot;" />
+          <Publish Property="ALLUSERS" Value="{}" Condition="InstallScope = &quot;user&quot;" />
           <Publish Event="EndDialog" Value="Return" />
         </Control>
         <Control Id="Cancel" Type="PushButton" X="290" Y="201" Width="62" Height="20"
@@ -37,7 +58,8 @@
         </Control>
       </Dialog>
       <InstallUISequence>
-        <Show Dialog="ClashySetup" Before="ProgressDlg" Condition="NOT Installed" />
+        <FindRelatedProducts Before="LaunchConditions" />
+        <Show Dialog="ClashySetup" Before="CostInitialize" Condition="NOT Installed" />
       </InstallUISequence>
 
       <DialogRef Id="ErrorDlg" />
