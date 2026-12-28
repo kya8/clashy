@@ -27,9 +27,9 @@ case "$tags" in
 esac
 
 if [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]; then
-  tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release" --jq '.object.sha')
+  tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')
   if [[ "$GITHUB_SHA" != "$tip" ]]; then
-    echo "The release branch has moved. Skipping release." >&2
+    echo "The $GITHUB_REF_NAME branch has moved. Skipping release." >&2
     exit 0
   fi
 fi

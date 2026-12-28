@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    branches: [release]
+    branches: [release, release-test]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,9 @@ concurrency:
 
 jobs:
   candidate:
-    if: github.ref == 'refs/heads/release' && !github.event.deleted
+    if: >-
+      (github.ref == 'refs/heads/release' || github.ref == 'refs/heads/release-test')
+      && !github.event.deleted
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.check.outputs.tag }}
