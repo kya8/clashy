@@ -37,6 +37,22 @@ void MainWindow::submit(Client::Job action) {
     client->submit(std::move(action));
 }
 
+void MainWindow::toggle_tun() {
+    if (pending || !state.running || !state.tun_transition.empty()) return;
+    if (state.tun || state.tun_helper_installed) return submit(Client::set_tun(!state.tun));
+    auto consent = MessageBoxW(hwnd,
+        L"Install the Clashy helper and turn on TUN?\n\n"
+        L"Windows will ask for administrator approval to install the service. "
+        L"The Clash core will keep running under your account.",
+        L"Set up TUN", MB_YESNO | MB_ICONQUESTION);
+    if (consent == IDYES) {
+        submit([](Client::Worker& worker) {
+            Client::manage_tun(true)(worker);
+            Client::set_tun(true)(worker);
+        });
+    } else if (workspace) workspace->update_status();
+}
+
 void MainWindow::receive(clashy::Update update) {
     if (update.shutdown) {
         if (!update.error.empty()) MessageBoxW(hwnd, update.error.c_str(), L"Clashy", MB_ICONWARNING);
@@ -56,15 +72,21 @@ void MainWindow::receive(clashy::Update update) {
         }
         return;
     }
-    if (quitting) return;
-    if (update.open) show_window();
     if (update.completed) --pending;
     bool failed = !update.error.empty() && (update.state || update.generation == generation);
     if (failed) error = std::move(update.error);
+    // Quit can still be cancelled. Retain completed work without restoring
+    // the tray or opening a window while the shutdown decision is pending.
+    if (quitting) {
+        if (update.state) state = std::move(*update.state);
+        return;
+    }
+    if (update.open) show_window();
     if (update.state) {
+        bool options_changed = workspace && state.settings.options != update.state->settings.options;
         state = std::move(*update.state);
         tray.update(hwnd, state);
-        if (workspace) workspace->update_status(update.completed, failed);
+        if (workspace) workspace->update_status(update.completed, failed, options_changed);
         if (!loaded) {
             loaded = true;
             auto const& p = state.settings.preferences;
@@ -128,6 +150,7 @@ void MainWindow::tray_action(Tray::Choice const& choice) {
         break;
     case Tray::core: submit(Client::toggle_core()); break;
     case Tray::proxy: submit(Client::toggle_proxy()); break;
+    case Tray::tun: toggle_tun(); break;
     case Tray::mode: submit(Client::set_mode(choice.index)); break;
     case Tray::profile: submit(Client::activate(choice.key)); break;
     case Tray::target: submit(Client::select(choice.key, choice.value)); break;
@@ -182,7 +205,8 @@ LRESULT CALLBACK MainWindow::window_proc(HWND window, UINT msg, WPARAM w, LPARAM
             if (!self.tray.notification_page.empty()) {
                 self.preferences.page = self.tray.notification_page;
                 self.show_window();
-                self.workspace->Nav().SelectedItem(self.workspace->FindName(self.preferences.page));
+                if (self.tray.notification_page == L"Settings") self.workspace->open_tun_settings();
+                else self.workspace->Nav().SelectedItem(self.workspace->FindName(self.preferences.page));
             }
             break;
         case NIN_SELECT:

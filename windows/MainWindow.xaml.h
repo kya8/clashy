@@ -24,6 +24,7 @@ private:
     std::unique_ptr<clashy::Client> client;
 
     void submit(clashy::Client::Job action);
+    void toggle_tun();
     void receive(clashy::Update update);
     void observe();
     void show_window();

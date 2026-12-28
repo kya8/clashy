@@ -115,7 +115,7 @@
 
             <Grid RowDefinitions="Auto,Auto,*" Padding="24,18,24,24">
                 <InfoBar x:Name="Alert" Grid.Row="1" Severity="Error" Margin="0,0,0,12" />
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="20" Margin="0,0,0,20">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,20">
                     <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}"
                                VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
                     <SelectorBar x:Name="Mode" Grid.Column="1" VerticalAlignment="Center"
@@ -130,6 +130,10 @@
                             <FontIcon x:Name="ProxyIcon" FontSize="14" />
                             <TextBlock x:Name="ProxyState" FontWeight="SemiBold" />
                         </StackPanel>
+                    </ToggleButton>
+                    <ToggleButton x:Name="TunButton" Grid.Column="3" MinWidth="82"
+                                  ToolTipService.ToolTip="Route traffic through the TUN adapter">
+                        <TextBlock x:Name="TunState" FontWeight="SemiBold" />
                     </ToggleButton>
                 </Grid>
                 <ScrollViewer Grid.Row="2" x:Name="OverviewPage" MaxWidth="1150" VerticalScrollBarVisibility="Auto">
@@ -146,11 +150,14 @@
                                     </StackPanel>
                                     <TextBlock x:Name="CoreInfo" Style="{StaticResource Hint}" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
+                                <Grid Grid.Column="2" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
                                     <TextBlock Text="System Proxy" VerticalAlignment="Center" />
-                                    <ToggleSwitch x:Name="ProxySwitch" OnContent="" OffContent="" MinWidth="0" Width="46"
+                                    <ToggleSwitch x:Name="ProxySwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" Width="46"
                                                   AutomationProperties.Name="System proxy" />
-                                </StackPanel>
+                                    <TextBlock Grid.Row="1" Text="TUN" VerticalAlignment="Center" />
+                                    <ToggleSwitch x:Name="TunSwitch" Grid.Row="1" Grid.Column="1" OnContent="" OffContent=""
+                                                  MinWidth="0" Width="46" AutomationProperties.Name="TUN" />
+                                </Grid>
                                 <Border Grid.Column="3" Height="28" Width="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
                                 <Button Grid.Column="4" x:Name="CoreButton" Style="{StaticResource AccentButtonStyle}" MinWidth="130">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -160,6 +167,11 @@
                                 </Button>
                             </Grid>
                         </Border>
+                        <InfoBar x:Name="TunIssue" Severity="Warning" IsClosable="False">
+                            <InfoBar.ActionButton>
+                                <Button x:Name="SetupTun" Content="Open TUN Settings" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
                         <Border x:Name="SetupCard" Style="{StaticResource Card}">
                             <StackPanel Spacing="10">
                                 <TextBlock Text="Get Started" Style="{StaticResource Heading}" />
@@ -394,6 +406,22 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+                        <StackPanel x:Name="TunSection" Spacing="12" Margin="0,8,0,0">
+                            <TextBlock Text="TUN" Style="{StaticResource Heading}" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel Spacing="12">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                        <TextBlock Text="Enable TUN when the Clash core starts" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                        <ToggleSwitch Grid.Column="1" x:Name="EnableTunOnStart" AutomationProperties.Name="Enable TUN when the Clash core starts" />
+                                    </Grid>
+                                    <TextBlock x:Name="TunHelperStatus" TextWrapping="Wrap" Style="{StaticResource Hint}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="InstallTun" />
+                                        <Button x:Name="RemoveTun" Content="Remove Helper" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                         <TextBlock Text="About Clashy" Style="{StaticResource Heading}" Margin="0,8,0,0" />
                         <Border Style="{StaticResource Card}">
                             <StackPanel Spacing="8">
@@ -690,6 +718,33 @@
                                 <TextBox x:Name="LanRanges" Header="Allowed LAN IP ranges" MinHeight="82" AcceptsReturn="True"
                                          PlaceholderText="One IPv4 or IPv6 CIDR per line, e.g. 192.168.1.0/24 or fd00::/8" />
                                 <TextBlock TextWrapping="Wrap" Text="Leave blank to inherit. Include the loopback range when using the system proxy." />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="TUN" Style="{StaticResource Heading}" />
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                                    <ComboBox x:Name="TunStack" Header="Stack" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>Mips</x:String>
+                                        <x:String>System</x:String><x:String>gVisor</x:String><x:String>Mixed</x:String>
+                                    </ComboBox>
+                                    <TextBox Grid.Column="1" x:Name="TunMtu" Header="MTU (bytes)" PlaceholderText="From configuration" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                    <ComboBox x:Name="TunAutoRoute" Header="Auto-route" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>On</x:String><x:String>Off</x:String>
+                                    </ComboBox>
+                                    <ComboBox Grid.Column="1" x:Name="TunAutoDetect" Header="Auto-detect interface" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>On</x:String><x:String>Off</x:String>
+                                    </ComboBox>
+                                    <ComboBox Grid.Column="2" x:Name="TunStrict" Header="Strict route" HorizontalAlignment="Stretch">
+                                        <x:String>From configuration</x:String><x:String>On</x:String><x:String>Off</x:String>
+                                    </ComboBox>
+                                </Grid>
+                                <TextBox x:Name="TunExclusions" Header="Route exclusions" MinHeight="82" AcceptsReturn="True"
+                                         PlaceholderText="One IPv4 or IPv6 CIDR per line, e.g. 192.168.1.0/24 or fd00::/8" />
+                                <TextBlock Text="Leave blank to inherit. These networks bypass TUN. System Proxy still applies."
+                                           TextWrapping="Wrap" Style="{StaticResource Hint}" />
                             </StackPanel>
                         </Border>
                         <StackPanel Orientation="Horizontal" Spacing="8">

@@ -19,8 +19,9 @@ struct WorkspacePreferences {
 struct WorkspaceView : WorkspaceViewT<WorkspaceView> {
     explicit WorkspaceView(MainWindow& window);
     void detach();
-    void update_status(bool completed = false, bool failed = false);
+    void update_status(bool completed = false, bool failed = false, bool options_changed = false);
     void update_busy();
+    void open_tun_settings();
     void display(clashy::Update update);
 
 private:

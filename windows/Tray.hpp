@@ -10,7 +10,7 @@ inline constexpr std::array icon_files{L"Scout.png", L"Summit.png", L"Crest.png"
 class Tray {
 public:
     static constexpr UINT message = WM_APP + 1;
-    enum Command : UINT { open = 1, settings, core, proxy, quit, mode, profile, target };
+    enum Command : UINT { open = 1, settings, core, proxy, tun, quit, mode, profile, target };
 
     Tray() = default;
     Tray(Tray const&) = delete;
@@ -41,6 +41,7 @@ public:
         data.hIcon = status_icon ? status_icon : LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
         wcscpy_s(data.szTip, !running ? (enabled ? L"Clashy · Stopped · Proxy on" : L"Clashy · Stopped") :
                             enabled ? L"Clashy · Running · Proxy on" : L"Clashy · Running · Proxy off");
+        if (running) wcscat_s(data.szTip, state.tun ? L" · TUN on" : L" · TUN off");
         if (added && Shell_NotifyIconW(NIM_MODIFY, &data)) return;
         added = Shell_NotifyIconW(NIM_ADD, &data);
         if (added) {
@@ -55,9 +56,10 @@ public:
         info.uFlags = NIF_INFO;
         info.dwInfoFlags = NIIF_WARNING;
         bool exited = kind == clashy::Update::Notice::core_exit;
-        wcscpy_s(info.szInfoTitle, exited ? L"Clash exited unexpectedly" : L"Subscription refresh failed");
-        wcsncpy_s(info.szInfo, exited ? error.c_str() : L"See Subscriptions for details.", _TRUNCATE);
-        notification_page = exited ? L"Logs" : L"Subscriptions";
+        bool tunnel = kind == clashy::Update::Notice::tun;
+        wcscpy_s(info.szInfoTitle, tunnel ? L"TUN is off" : exited ? L"Clash exited unexpectedly" : L"Subscription refresh failed");
+        wcsncpy_s(info.szInfo, exited || tunnel ? error.c_str() : L"See Subscriptions for details.", _TRUNCATE);
+        notification_page = tunnel ? L"Settings" : exited ? L"Logs" : L"Subscriptions";
         return Shell_NotifyIconW(NIM_MODIFY, &info);
     }
 
@@ -87,6 +89,9 @@ public:
                     state.running ? L"Stop Clash" : L"Start Clash");
         AppendMenuW(menu, state.proxy || state.running ? available : MF_GRAYED, proxy,
                     state.proxy ? L"Turn Off System Proxy" : L"Turn On System Proxy");
+        bool tun_on = state.tun;
+        AppendMenuW(menu, state.tun_transition.empty() ? live : MF_GRAYED, tun,
+                    tun_on ? L"Turn Off TUN" : L"Turn On TUN");
 
         // The menu pumps messages. Keep its command identities independent of
         // any controller updates that arrive before the user picks an item.
@@ -141,6 +146,7 @@ public:
         on_open = {};
         DestroyMenu(menu);
         PostMessageW(data.hWnd, WM_NULL, 0, 0);
+        if (command == tun && state.tun != tun_on) return {};
         if (command >= 10 && command - 10 < choices.size()) return choices[command - 10];
         return {command};
     }

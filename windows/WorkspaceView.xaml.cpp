@@ -77,6 +77,13 @@ WorkspaceView::WorkspaceView(MainWindow& window)
     ProxySwitch().Toggled(listen([this](auto&&, auto&&) {
         if (!updating && state.proxy != ProxySwitch().IsOn()) owner.submit(Client::toggle_proxy());
     }));
+    TunButton().Click(listen([this](auto&&, auto&&) { owner.toggle_tun(); }));
+    TunSwitch().Toggled(listen([this](auto&&, auto&&) {
+        if (!updating && state.tun != TunSwitch().IsOn()) owner.toggle_tun();
+    }));
+    SetupTun().Click(listen([this](auto&&, auto&&) { open_tun_settings(); }));
+    InstallTun().Click(listen([this](auto&&, auto&&) { owner.submit(Client::manage_tun(true)); }));
+    RemoveTun().Click(listen([this](auto&&, auto&&) { owner.submit(Client::manage_tun(false)); }));
     Mode().SelectionChanged(listen([this](auto&&, auto&&) {
         auto selected = Mode().SelectedItem();
         uint32_t index{};
@@ -95,7 +102,7 @@ WorkspaceView::WorkspaceView(MainWindow& window)
     RevertOptions().Click(listen([this](auto&&, auto&&) { show_options(); }));
     ApplyOptions().Click(listen([this](auto&&, auto&&) {
         auto port = [](TextBox const& box) -> std::optional<uint16_t> {
-            if (!box.IsEnabled()) return 0;
+            if (!box.IsEnabled()) return uint16_t{};
             auto value = to_string(box.Text());
             value.erase(0, value.find_first_not_of(" \t"));
             value.erase(value.find_last_not_of(" \t") + 1);
@@ -112,6 +119,14 @@ WorkspaceView::WorkspaceView(MainWindow& window)
             next.lan = clashy::flag_value(AllowLan().SelectedIndex());
             next.tcp = clashy::flag_value(Tcp().SelectedIndex());
             for (auto const& value : clashy::network_list(LanRanges().Text())) next.add_allowed(to_string(value));
+            if (int stack = TunStack().SelectedIndex(); stack > 0)
+                next.tun_stack = clashy::tun_stack_keys.at(stack - 1);
+            next.tun_mtu = clashy::parse_mtu(to_string(TunMtu().Text()));
+            next.tun_auto_route = clashy::flag_value(TunAutoRoute().SelectedIndex());
+            next.tun_auto_detect_interface = clashy::flag_value(TunAutoDetect().SelectedIndex());
+            next.tun_strict_route = clashy::flag_value(TunStrict().SelectedIndex());
+            for (auto const& value : clashy::network_list(TunExclusions().Text()))
+                next.tun_exclusions.push_back(to_string(value));
             if (Level().SelectedIndex() > 0)
                 next.log_level = clashy::parse_log_level(to_string(unbox_value<hstring>(Level().SelectedItem())));
             owner.submit(Client::configure(std::move(next)));
@@ -136,6 +151,16 @@ void WorkspaceView::detach() {
     prefs.filter = Search().Text();
     prefs.pane_open = Nav().IsPaneOpen();
     Sessions().ItemsSource(nullptr);
+}
+
+void WorkspaceView::open_tun_settings() {
+    Nav().SelectedItem(Settings());
+    // Settings may just have become visible or been created from a tray notification.
+    DispatcherQueue().TryEnqueue(listen([this] {
+        if (Nav().SelectedItem() != Settings()) return;
+        SettingsPage().UpdateLayout();
+        TunSection().StartBringIntoView();
+    }));
 }
 
 void WorkspaceView::navigate() {
@@ -265,12 +290,23 @@ void WorkspaceView::show_options() {
     Binary().PlaceholderText(state.bundled_core_available ? L"Bundled Clash core" : L"Path to a Clash core executable");
     UseBundled().IsEnabled(state.bundled_core_available);
     Tcp().SelectedIndex(clashy::flag_index(o.tcp));
-    wstring ranges;
-    for (auto const& cidr : o.allowed_ranges()) {
-        if (!ranges.empty()) ranges += L"\r";
-        ranges += to_hstring(cidr);
-    }
-    LanRanges().Text(ranges);
+    auto ranges = [](auto const& values) {
+        wstring result;
+        for (auto const& cidr : values) {
+            if (!result.empty()) result += L"\r";
+            result += to_hstring(cidr);
+        }
+        return result;
+    };
+    LanRanges().Text(ranges(o.allowed_ranges()));
+    TunExclusions().Text(ranges(o.tun_exclusions));
+    auto const& keys = clashy::tun_stack_keys;
+    auto key = std::ranges::find(keys, o.tun_stack);
+    TunStack().SelectedIndex(key == keys.end() ? 0 : static_cast<int>(key - keys.begin()) + 1);
+    TunMtu().Text(to_hstring(clashy::port_text(o.tun_mtu)));
+    TunAutoRoute().SelectedIndex(clashy::flag_index(o.tun_auto_route));
+    TunAutoDetect().SelectedIndex(clashy::flag_index(o.tun_auto_detect_interface));
+    TunStrict().SelectedIndex(clashy::flag_index(o.tun_strict_route));
     Binary().Text(o.executable);
     Mixed().Text(to_hstring(clashy::port_text(o.mixed)));
     auto port = [](TextBox const& box, CheckBox const& enabled, std::optional<uint16_t> value) {
@@ -309,7 +345,7 @@ void WorkspaceView::update_busy() {
     bool ready = !owner.pending;
     Busy().IsActive(!ready);
     Alert().Message(owner.error);
-    Alert().IsOpen(!owner.error.empty());
+    Alert().IsOpen(!owner.error.empty() && !(Nav().SelectedItem() == Home() && owner.error == state.tun_error));
     CoreButton().IsEnabled(ready);
     SetupBinary().IsEnabled(ready && !state.binary_available);
     CloseOne().IsEnabled(ready && state.running);
@@ -320,6 +356,11 @@ void WorkspaceView::update_busy() {
     bool can_proxy = ready && (state.proxy || state.running);
     ProxySwitch().IsEnabled(can_proxy);
     ProxyButton().IsEnabled(can_proxy);
+    bool idle_tun = ready && state.tun_transition.empty();
+    TunButton().IsEnabled(idle_tun && state.running);
+    TunSwitch().IsEnabled(idle_tun && state.running);
+    InstallTun().IsEnabled(idle_tun && !state.tun);
+    RemoveTun().IsEnabled(idle_tun && !state.tun && state.tun_helper_installed);
     Mode().IsEnabled(ready && state.running);
     RefreshAll().IsEnabled(ready && !state.refreshing && !state.settings.subscriptions.empty());
     RefreshingAll().IsActive(state.refreshing);
@@ -338,7 +379,7 @@ void WorkspaceView::update_busy() {
     }
 }
 
-void WorkspaceView::update_status(bool completed, bool failed) {
+void WorkspaceView::update_status(bool completed, bool failed, bool options_changed) {
     updating = true;
     auto sub = state.settings.current();
     if (Nav().SelectedItem() == Subscriptions()) update_profiles();
@@ -347,7 +388,8 @@ void WorkspaceView::update_status(bool completed, bool failed) {
     if (Nav().SelectedItem() == Overwrites()) show_overwrites();
     auto mode = state.displayed_mode();
     Mode().SelectedItem(Mode().Items().GetAt(mode < 0 ? 0 : mode));
-    if (completed && Nav().SelectedItem() == Clash() && owner.error.empty()) show_options();
+    // Toggling TUN or System Proxy must leave unsubmitted edits alone.
+    if (options_changed && Nav().SelectedItem() == Clash()) show_options();
     Phase().Text(!state.transition.empty() ? state.transition :
                  state.running ? L"Running" : state.failed ? L"Failed" : L"Stopped");
     CoreStatus().Text(Phase().Text());
@@ -363,6 +405,17 @@ void WorkspaceView::update_status(bool completed, bool failed) {
     ProxyButton().IsChecked(state.proxy);
     ProxySwitch().IsOn(state.proxy);
     ProxyState().Text(state.proxy ? L"Proxy On" : L"Proxy Off");
+    TunButton().IsChecked(state.tun);
+    TunSwitch().IsOn(state.tun);
+    TunState().Text(!state.tun_transition.empty() ? L"TUN " + state.tun_transition :
+                    state.tun ? L"TUN On" : L"TUN Off");
+    Automation::AutomationProperties::SetName(TunButton(), TunState().Text());
+    TunIssue().Message(state.tun_error);
+    TunIssue().IsOpen(!state.tun_error.empty());
+    TunHelperStatus().Text(state.tun_helper_installed ?
+        L"The TUN helper is installed. Turn off TUN before updating or removing it." :
+        L"Install the helper to use TUN. This requires administrator approval. The core runs under your account.");
+    InstallTun().Content(box_value(hstring(state.tun_helper_installed ? L"Update Helper" : L"Install Helper")));
     Automation::AutomationProperties::SetName(ProxyButton(), ProxyState().Text());
     Automation::AutomationProperties::SetName(CoreButton(), CoreAction().Text());
     ProxyIcon().Glyph(state.proxy ? L"\uE73E" : L"\uEA3A");
