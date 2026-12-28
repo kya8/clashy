@@ -12,6 +12,10 @@ ListenerRelease listeners_to_release(std::string_view yaml, int mixed, int socks
 
 void validate_yaml(std::string_view yaml);
 std::string setting_mode(std::string_view yaml, RoutingMode mode);
+// Only the launcher attaches a live tunnel. Keep the accepted configuration
+// disabled so a restart or rollback can never reuse a stale descriptor.
+std::string setting_tun(std::string_view yaml, bool enabled, int fd = 0, bool helper_dns = false);
+bool same_tun(std::string_view before, std::string_view after);
 
 // The isolated compiler receives only the active overwrites, in execution order.
 std::string configuration(std::string_view yaml, ConfigOptions const& options,

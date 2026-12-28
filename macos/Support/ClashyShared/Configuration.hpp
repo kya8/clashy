@@ -42,6 +42,18 @@ inline ConfigurationResult checked_mode(std::string_view yaml, RoutingMode mode)
     return checked_configuration([&] { return setting_mode(yaml, mode); });
 }
 
+inline ConfigurationResult checked_tun(std::string_view yaml, bool enabled, int descriptor) {
+    return checked_configuration([&] { return setting_tun(yaml, enabled, descriptor); });
+}
+
+inline bool can_reuse_tun(std::string_view previous, std::string_view candidate) {
+    try {
+        return same_tun(previous, candidate);
+    } catch (std::exception const&) {
+        return false;
+    }
+}
+
 inline std::optional<ListenerRelease> checked_release(std::string_view yaml, int mixed, int socks) {
     try {
         return listeners_to_release(yaml, mixed, socks);

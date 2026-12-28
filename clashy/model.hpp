@@ -17,6 +17,7 @@ using std::wstring_view;
 using namespace std::literals::string_view_literals;
 inline constexpr std::array mode_keys{"rule"sv, "global"sv, "direct"sv};
 inline constexpr std::array log_level_keys{"debug"sv, "info"sv, "warning"sv, "error"sv, "silent"sv};
+inline constexpr std::array tun_stack_keys{"mips"sv, "system"sv, "gvisor"sv, "mixed"sv};
 
 enum class RoutingMode { rule, global, direct };
 enum class LogLevel { debug, info, warning, error, silent };
@@ -38,6 +39,10 @@ struct ConfigOptions {
     std::optional<LogLevel> log_level;
     std::optional<bool> lan, ipv6, tcp;
     std::optional<std::vector<std::string>> allowed;
+    std::string tun_stack;
+    std::optional<uint16_t> tun_mtu;
+    std::optional<bool> tun_auto_route, tun_auto_detect_interface, tun_strict_route;
+    std::vector<std::string> tun_exclusions;
     bool operator==(ConfigOptions const&) const = default;
     ConfigChange change_from(ConfigOptions const& previous) const;
 };

@@ -388,6 +388,45 @@ std::string setting_mode(std::string_view yaml, RoutingMode mode) {
     return serialize(root, Format::yaml);
 }
 
+std::string setting_tun(std::string_view yaml, bool enabled, int fd, bool helper_dns) {
+    auto root = Reader{}.parse(yaml);
+    auto& tun = root.map().at("tun").map();
+    tun["enable"] = Node{Scalar{enabled ? "true" : "false", true, {}}};
+    tun.erase("file-descriptor");
+    if (fd > 0)
+        tun["file-descriptor"] = Node{Scalar{std::to_string(fd), true, {}}};
+    // On Linux only the helper should touch systemd-resolved. The core can
+    // otherwise prompt for authorization during teardown, even with an FD.
+    // Keep packet interception (dns-hijack) independent of OS registration.
+    if (helper_dns) tun["dns-mode"] = Node{Scalar{"disabled", false, {}}};
+    return serialize(root, Format::yaml);
+}
+
+bool same_tun(std::string_view before, std::string_view after) {
+    // The core derives its interface addresses from these fields. Skip large
+    // rule and proxy lists in the already compiled, alias-free documents.
+    auto inputs = [](std::string_view yaml) {
+        Reader reader;
+        reader.start(yaml);
+        reader.advance();
+        if (reader.event.type != YAML_MAPPING_START_EVENT) throw runtime_error("Expected a YAML mapping.");
+        reader.advance();
+        Node::Map result;
+        while (reader.event.type != YAML_MAPPING_END_EVENT) {
+            auto key = reader.read(1);
+            auto const& name = key.scalar();
+            if (name == "tun" || name == "ipv6") result.emplace(name, reader.read(1));
+            else if (name == "dns" && reader.event.type == YAML_MAPPING_START_EVENT) {
+                auto dns = reader.read(1);
+                auto range = dns.map().find("fake-ip-range");
+                if (range != dns.map().end()) result.emplace("range", std::move(range->second));
+            } else reader.skip_value();
+        }
+        return serialize(Node{std::move(result)}, Format::yaml);
+    };
+    return before == after || inputs(before) == inputs(after);
+}
+
 namespace {
 string compile(std::string_view yaml, Document kind, ConfigOptions const& options,
                auto const& overwrites, uint16_t port, std::string_view secret) {
@@ -426,20 +465,22 @@ string compile(std::string_view yaml, Document kind, ConfigOptions const& option
         fields["mixed-port"] = plain("7890");
     if (options.mode) fields["mode"] = text(mode_keys.at(static_cast<size_t>(*options.mode)));
     if (options.log_level) fields["log-level"] = text(log_level_keys.at(static_cast<size_t>(*options.log_level)));
-    auto flag = [&](string key, std::optional<bool> value) {
-        if (value) fields[std::move(key)] = plain(*value ? "true" : "false");
+    auto flag = [&](Node::Map& map, string key, std::optional<bool> value) {
+        if (value) map[std::move(key)] = plain(*value ? "true" : "false");
     };
-    flag("allow-lan", options.lan);
-    flag("tcp-concurrent", options.tcp);
-    flag("ipv6", options.ipv6);
-    if (options.allowed) {
+    auto cidrs = [&](std::vector<string> const& values) {
         Node::List ranges;
-        for (auto const& cidr : *options.allowed) {
+        ranges.reserve(values.size());
+        for (auto const& cidr : values) {
             static_cast<void>(Prefix{cidr});
             ranges.push_back(text(cidr));
         }
-        fields["lan-allowed-ips"] = Node{std::move(ranges)};
-    }
+        return Node{std::move(ranges)};
+    };
+    flag(fields, "allow-lan", options.lan);
+    flag(fields, "tcp-concurrent", options.tcp);
+    flag(fields, "ipv6", options.ipv6);
+    if (options.allowed) fields["lan-allowed-ips"] = cidrs(*options.allowed);
 
     // Apply these last so neither subscriptions nor overlays can expose the controller.
     fields["external-controller"] = text(std::format("127.0.0.1:{}", port));
@@ -454,7 +495,34 @@ string compile(std::string_view yaml, Document kind, ConfigOptions const& option
         return node.map();
     };
     mapping("profile")["store-selected"] = plain("false");
-    mapping("tun")["enable"] = plain("false");
+
+    // Accept network options from the profile, never an active session.
+    auto& tun = mapping("tun");
+    tun["enable"] = plain("false");
+    tun.erase("file-descriptor");
+    if (!options.tun_stack.empty()) {
+        if (std::ranges::find(tun_stack_keys, options.tun_stack) == tun_stack_keys.end())
+            throw runtime_error("Choose a supported TUN stack.");
+        tun["stack"] = text(options.tun_stack);
+    }
+    if (options.tun_mtu) {
+        if (!*options.tun_mtu) throw runtime_error("Enter a positive TUN MTU or leave it blank.");
+        tun["mtu"] = plain(std::to_string(*options.tun_mtu));
+    }
+    flag(tun, "auto-route", options.tun_auto_route);
+    flag(tun, "auto-detect-interface", options.tun_auto_detect_interface);
+    flag(tun, "strict-route", options.tun_strict_route);
+    if (!options.tun_exclusions.empty()) {
+        // Mihomo appends the per-family lists to the unified exclusions.
+        tun["route-exclude-address"] = cidrs(options.tun_exclusions);
+        tun.erase("inet4-route-exclude-address");
+        tun.erase("inet6-route-exclude-address");
+    }
+    auto dns = fields.find("dns");
+    if (dns == fields.end() || !std::holds_alternative<Node::Map>(dns->second.value) || dns->second.map().empty()) {
+        tun.try_emplace("dns-mode", text("disabled"));
+        tun.try_emplace("dns-hijack", Node{Node::List{}});
+    }
     if (fields.contains("listeners") && std::holds_alternative<Node::List>(fields.at("listeners").value)) {
         std::erase_if(fields.at("listeners").list(), [kind](Node& item) {
             // The macOS editor preserves unrecognized entries. Desktop
