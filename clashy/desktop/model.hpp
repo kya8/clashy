@@ -49,6 +49,7 @@ struct Options : ConfigOptions {
 // The desktop editors and JSON files use blank port and level strings,
 // mode -1, and the flag indices 0 (inherit), 1 (on), 2 (off).
 std::optional<uint16_t> parse_port(std::string_view text);
+std::optional<uint16_t> parse_mtu(std::string_view text);
 std::optional<LogLevel> parse_log_level(std::string_view text);
 std::optional<RoutingMode> routing_mode(int index);
 std::optional<bool> flag_value(int index);
@@ -75,7 +76,7 @@ constexpr Monitor monitor_for(wstring_view section) {
 
 struct Preferences {
     bool show_tray = true, tray_proxies{}, hide_taskbar = true;
-    bool enable_proxy{}, direct_fetch{}, restore_proxy = true;
+    bool enable_proxy{}, enable_tun{}, direct_fetch{}, restore_proxy = true;
     int icon{};
     bool cards{};
     double group_width = 0.4;
@@ -167,6 +168,8 @@ struct State {
     CoreStatus status;
     ProxyCatalog proxies;
     bool running{}, proxy{}, refreshing{}, failed{};
+    bool tun{}, tun_helper_installed{};
+    wstring tun_transition, tun_error;
     wstring transition;
     std::optional<size_t> rule_count;
     bool login{}, binary_available{}, bundled_core_available{};
@@ -269,6 +272,6 @@ struct Update {
     wstring error;
     uint64_t generation{};
     bool completed{}, shutdown{}, open{}, confirm_quit{};
-    enum class Notice { none, core_exit, refresh } notice{};
+    enum class Notice { none, core_exit, refresh, tun } notice{};
 };
 }

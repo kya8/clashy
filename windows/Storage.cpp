@@ -94,6 +94,7 @@ Settings read_settings(fs::path const& path) {
     p.show_tray = obj.GetNamedBoolean(L"showTray", true);
     p.hide_taskbar = obj.GetNamedBoolean(L"hideTaskbar", true);
     p.enable_proxy = obj.GetNamedBoolean(L"enableProxy", false);
+    p.enable_tun = obj.GetNamedBoolean(L"enableTun", false);
     p.restore_proxy = obj.GetNamedBoolean(L"restoreProxy", true);
     p.direct_fetch = obj.GetNamedBoolean(L"directFetch", false);
     p.cards = obj.GetNamedBoolean(L"cards", false);
@@ -129,6 +130,13 @@ Settings read_settings(fs::path const& path) {
     o.ipv6 = flag_value(static_cast<int>(obj.GetNamedNumber(L"ipv6", 0)));
     o.tcp = flag_value(static_cast<int>(obj.GetNamedNumber(L"tcpConcurrent", 0)));
     for (auto const& cidr : obj.GetNamedArray(L"allowed", JsonArray{})) o.add_allowed(to_string(cidr.GetString()));
+    o.tun_stack = to_string(string_field(obj, L"tunStack"));
+    o.tun_mtu = parse_mtu(to_string(string_field(obj, L"tunMtu")));
+    o.tun_auto_route = flag_value(static_cast<int>(obj.GetNamedNumber(L"tunAutoRoute", 0)));
+    o.tun_auto_detect_interface = flag_value(static_cast<int>(obj.GetNamedNumber(L"tunAutoDetect", 0)));
+    o.tun_strict_route = flag_value(static_cast<int>(obj.GetNamedNumber(L"tunStrictRoute", 0)));
+    for (auto const& cidr : obj.GetNamedArray(L"tunExclusions", JsonArray{}))
+        o.tun_exclusions.push_back(to_string(cidr.GetString()));
     if (p.icon < 0 || p.icon > 3 || p.theme < 0 || p.theme > 2)
         throw std::runtime_error("Invalid Clashy preferences.");
     for (auto const& value : obj.GetNamedArray(L"overwrites", JsonArray{})) {
@@ -176,6 +184,7 @@ void write_settings(fs::path const& path, Settings const& s) {
     flag(L"showTray", p.show_tray);
     flag(L"hideTaskbar", p.hide_taskbar);
     flag(L"enableProxy", p.enable_proxy);
+    flag(L"enableTun", p.enable_tun);
     flag(L"restoreProxy", p.restore_proxy);
     flag(L"directFetch", p.direct_fetch);
     flag(L"cards", p.cards);
@@ -206,6 +215,14 @@ void write_settings(fs::path const& path, Settings const& s) {
     JsonArray allowed;
     for (auto const& range : o.allowed_ranges()) allowed.Append(JsonValue::CreateStringValue(to_hstring(range)));
     data.SetNamedValue(L"allowed", allowed);
+    put(data, L"tunStack", to_hstring(o.tun_stack));
+    put(data, L"tunMtu", to_hstring(port_text(o.tun_mtu)));
+    number(L"tunAutoRoute", flag_index(o.tun_auto_route));
+    number(L"tunAutoDetect", flag_index(o.tun_auto_detect_interface));
+    number(L"tunStrictRoute", flag_index(o.tun_strict_route));
+    JsonArray exclusions;
+    for (auto const& range : o.tun_exclusions) exclusions.Append(JsonValue::CreateStringValue(to_hstring(range)));
+    data.SetNamedValue(L"tunExclusions", exclusions);
     JsonArray overwrites;
     for (auto const& edit : s.overwrites()) {
         JsonObject item;

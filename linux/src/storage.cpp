@@ -153,9 +153,13 @@ void write_settings(fs::path const& file, Settings const& settings) {
                   {"http", port_text(o.http)}, {"socks", port_text(o.socks)},
                   {"level", log_level_key(o.log_level)}, {"mode", mode_index(o.mode)},
                   {"lan", flag_index(o.lan)}, {"ipv6", flag_index(o.ipv6)},
-                  {"tcp", flag_index(o.tcp)}, {"allowed", o.allowed_ranges()}}},
+                  {"tcp", flag_index(o.tcp)}, {"allowed", o.allowed_ranges()},
+                  {"tunStack", o.tun_stack}, {"tunMTU", port_text(o.tun_mtu)},
+                  {"tunAutoRoute", flag_index(o.tun_auto_route)},
+                  {"tunAutoDetectInterface", flag_index(o.tun_auto_detect_interface)},
+                  {"tunStrictRoute", flag_index(o.tun_strict_route)}, {"tunExclusions", o.tun_exclusions}}},
         {"preferences", {{"tray", p.show_tray}, {"trayProxies", p.tray_proxies},
-            {"enableProxy", p.enable_proxy}, {"direct", p.direct_fetch},
+            {"enableProxy", p.enable_proxy}, {"enableTun", p.enable_tun}, {"direct", p.direct_fetch},
             {"restore", p.restore_proxy}, {"closeToTray", p.close_to_tray}, {"theme", p.theme},
             {"cards", p.cards}, {"sidebar", strings(p.sidebar)}, {"hidden", strings(p.hidden)},
             {"minimized", p.minimized}, {"icon", p.icon}, {"bypass", utf8(p.bypass)}}},
@@ -194,6 +198,12 @@ Settings read_settings(fs::path const& file) {
     o.lan = flag_value(c.at("lan"));
     o.ipv6 = flag_value(c.at("ipv6"));
     o.tcp = flag_value(c.at("tcp"));
+    o.tun_stack = c.value("tunStack", "");
+    o.tun_mtu = parse_mtu(c.value("tunMTU", ""));
+    o.tun_auto_route = flag_value(c.value("tunAutoRoute", 0));
+    o.tun_auto_detect_interface = flag_value(c.value("tunAutoDetectInterface", 0));
+    o.tun_strict_route = flag_value(c.value("tunStrictRoute", 0));
+    o.tun_exclusions = c.value("tunExclusions", std::vector<string>{});
     auto allowed = c.at("allowed").get<std::vector<string>>();
     if (!allowed.empty()) o.allowed = std::move(allowed);
     auto const& prefs = root.at("preferences");
@@ -201,6 +211,7 @@ Settings read_settings(fs::path const& file) {
     p.show_tray = prefs.at("tray");
     p.tray_proxies = prefs.value("trayProxies", p.tray_proxies);
     p.enable_proxy = prefs.at("enableProxy");
+    p.enable_tun = prefs.value("enableTun", false);
     p.direct_fetch = prefs.at("direct");
     p.restore_proxy = prefs.at("restore");
     p.close_to_tray = prefs.at("closeToTray");

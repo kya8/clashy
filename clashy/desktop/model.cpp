@@ -15,14 +15,21 @@ uint64_t parse_priority(std::string_view text) {
     return number;
 }
 
-std::optional<uint16_t> parse_port(std::string_view text) {
+static std::optional<uint16_t> parse_number(std::string_view text, uint16_t minimum, char const* error) {
     if (text.empty()) return std::nullopt;
-    uint16_t port{};
+    uint16_t number{};
     auto end = text.data() + text.size();
-    auto result = std::from_chars(text.data(), end, port);
-    if (result.ec != std::errc{} || result.ptr != end)
-        throw std::runtime_error("Enter a port between 0 and 65535 or leave it blank.");
-    return port;
+    auto result = std::from_chars(text.data(), end, number);
+    if (result.ec != std::errc{} || result.ptr != end || number < minimum) throw std::runtime_error(error);
+    return number;
+}
+
+std::optional<uint16_t> parse_port(std::string_view text) {
+    return parse_number(text, 0, "Enter a port between 0 and 65535 or leave it blank.");
+}
+
+std::optional<uint16_t> parse_mtu(std::string_view text) {
+    return parse_number(text, 1, "Enter a TUN MTU between 1 and 65535 or leave it blank.");
 }
 
 std::optional<LogLevel> parse_log_level(std::string_view text) {
