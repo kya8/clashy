@@ -5,6 +5,7 @@ struct ProxyHelperInstallation {
 
     let version: String?
     let update: Update?
+    let supports_tun: Bool
     var is_compatible: Bool { update != .required }
 
     static var current: Self? {
@@ -29,6 +30,7 @@ struct ProxyHelperInstallation {
         let latest_key = "ClashyLatestHelperVersion"
         let app = Bundle.main.infoDictionary
         version = info["ClashyVersion"] as? String
+        supports_tun = info["ClashyTunnelProtocol"] as? String == "1"
 
         // Hash-only builds still advertise the milestones they include. Older
         // unversioned helpers can only guarantee the first .settings protocol.
@@ -40,7 +42,7 @@ struct ProxyHelperInstallation {
             update = .required
             return
         }
-        if let latest = HelperVersion(app?[latest_key] as? String), installed < latest {
+        if !supports_tun || HelperVersion(app?[latest_key] as? String).map({ installed < $0 }) == true {
             update = .available
         } else {
             update = nil

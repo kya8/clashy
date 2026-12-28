@@ -75,26 +75,87 @@ final class ProxyHelperListener: NSObject, NSXPCListenerDelegate, Sendable {
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         guard connection.effectiveUserIdentifier == uid else { return false }
-        // The app opens one connection per request and closes it after the reply.
+        let peer = ProxyHelperPeer(connection: connection)
         activity.withLock { state in
             state.idle_timer?.cancel()
             state.idle_timer = nil
             state.connections += 1
         }
         connection.invalidationHandler = { [self] in
+            peer.invalidate()
             activity.withLock { state in
                 state.connections -= 1
                 if state.connections == 0 { state.idle_timer = schedule_exit() }
             }
         }
         connection.exportedInterface = NSXPCInterface(with: ProxyHelperService.self)
-        connection.exportedObject = ProxyHelperPeer()
+        connection.exportedObject = peer
         connection.resume()
         return true
     }
 }
 
-final class ProxyHelperPeer: NSObject, ProxyHelperService {
+// The only operation on the weak connection across queues is invalidate().
+final class ProxyHelperPeer: NSObject, ProxyHelperService, @unchecked Sendable {
+    private struct State {
+        var owner: UUID?
+        var tunnel: Tunnel?
+    }
+
+    private static let session = Mutex(State())
+    private let id = UUID()
+    private weak var connection: NSXPCConnection?
+
+    init(connection: NSXPCConnection) {
+        self.connection = connection
+    }
+
+    func invalidate() {
+        Self.session.withLock { state in
+            if state.owner == id { state = State() }
+        }
+    }
+
+    func reserveTunnel(_ reply: @escaping @Sendable (FileHandle?, String?, String?) -> Void) {
+        do {
+            try Self.session.withLock { state in
+                guard state.owner == nil else { throw ClashyError("Another Clashy tunnel is active.") }
+                let tunnel = try Tunnel()
+                state.owner = id
+                state.tunnel = tunnel
+                reply(tunnel.handle, tunnel.name, nil)
+            }
+        } catch { reply(nil, nil, error.localizedDescription) }
+    }
+
+    private func change(_ reply: @escaping @Sendable (String?) -> Void, _ work: (Tunnel) throws -> Void) {
+        do {
+            try Self.session.withLock { state in
+                guard state.owner == id, let tunnel = state.tunnel else { throw ClashyError("The TUN session ended.") }
+                try work(tunnel)
+            }
+            reply(nil)
+        } catch {
+            invalidate()
+            reply(error.localizedDescription)
+        }
+    }
+
+    func prepareTunnel(_ payload: Data, reply: @escaping @Sendable (String?) -> Void) {
+        change(reply) { try $0.prepare(payload) }
+    }
+
+    func activateTunnel(_ reply: @escaping @Sendable (String?) -> Void) {
+        change(reply) { tunnel in
+            try tunnel.activate { [weak self] in self?.connection?.invalidate() }
+        }
+    }
+
+    func endTunnel(_ reply: @escaping @Sendable () -> Void) {
+        invalidate()
+        reply()
+    }
+
     func check(_ reply: @escaping @Sendable (String?) -> Void) { reply(nil) }
 
     func apply(_ payload: Data, reply: @escaping @Sendable (String?, Bool) -> Void) {

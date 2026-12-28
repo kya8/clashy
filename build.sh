@@ -116,7 +116,7 @@ mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/ProxyHelper"
 info="$stage/Helper-Info.plist"
 plutil -create xml1 "$info"
 plutil -insert CFBundleIdentifier -string "$identifier" "$info"
-for key in ClashyVersion ClashyMinimumHelperVersion ClashyLatestHelperVersion; do
+for key in ClashyVersion ClashyMinimumHelperVersion ClashyLatestHelperVersion ClashyTunnelProtocol; do
     value=$(plutil -extract "$key" raw "$app/Contents/Info.plist")
     plutil -insert "$key" -string "$value" "$info"
 done
@@ -124,7 +124,8 @@ xcrun swiftc -parse-as-library -swift-version 6 -O -target "$arch-apple-macos27.
     -module-cache-path "$out/ModuleCache" \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$info" \
     macos/Clashy/Core/ClashyError.swift macos/Clashy/Core/ProxySettings.swift \
-    macos/Clashy/Core/ProxyHelperProtocol.swift macos/ProxyHelper/ProxyHelperMain.swift -o "$helper"
+    -import-objc-header macos/ProxyHelper/Tunnel.h \
+    macos/Clashy/Core/ProxyHelperProtocol.swift macos/ProxyHelper/*.swift -o "$helper"
 xcrun strip -D "$helper"
 /usr/bin/install -m 644 macos/ProxyHelper/manage.sh "$app/Contents/Resources/ProxyHelper/manage.sh"
 chmod -R a+rX "$app"

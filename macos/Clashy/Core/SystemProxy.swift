@@ -73,7 +73,7 @@ enum ProxyHelperClient {
         defer { channel.invalidate() }
 
         try await withCheckedThrowingContinuation { continuation in
-            let reply = ProxyHelperReply(continuation)
+            let reply = ProxyHelperReply<Void>(continuation)
             let remote = channel.remoteObjectProxyWithErrorHandler { error in
                 // A lost reply cannot tell us whether a write reached disk.
                 reply.finish(.failure(ProxyCommitError(message: "Couldn’t reach the proxy helper. \(error.localizedDescription)")))
@@ -104,14 +104,14 @@ enum ProxyHelperClient {
     }
 }
 
-private final class ProxyHelperReply: Sendable {
-    private let continuation: Mutex<CheckedContinuation<Void, any Error>?>
+final class ProxyHelperReply<Value: Sendable>: Sendable {
+    private let continuation: Mutex<CheckedContinuation<Value, any Error>?>
 
-    init(_ continuation: CheckedContinuation<Void, any Error>) {
+    init(_ continuation: CheckedContinuation<Value, any Error>) {
         self.continuation = Mutex(continuation)
     }
 
-    func finish(_ result: Result<Void, any Error>) {
+    func finish(_ result: Result<Value, any Error>) {
         let pending = continuation.withLock { current in
             let pending = current
             current = nil

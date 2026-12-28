@@ -6,6 +6,21 @@ import Security
     func check(_ reply: @escaping @Sendable (String?) -> Void)
     // Return the error, if any, and whether the settings were committed.
     func apply(_ payload: Data, reply: @escaping @Sendable (String?, Bool) -> Void)
+    // The connection owns a single utun, from reservation through teardown.
+    func reserveTunnel(_ reply: @escaping @Sendable (FileHandle?, String?, String?) -> Void)
+    func prepareTunnel(_ payload: Data, reply: @escaping @Sendable (String?) -> Void)
+    func activateTunnel(_ reply: @escaping @Sendable (String?) -> Void)
+    func endTunnel(_ reply: @escaping @Sendable () -> Void)
+}
+
+// Only normalized network parameters cross the privilege boundary.
+struct TunnelNetwork: Codable, Equatable, Sendable {
+    let addresses: [String]
+    let mtu: UInt16
+    let auto_route: Bool
+    let routes: [String]
+    let exclusions: [String]
+    let register_dns: Bool
 }
 
 enum ProxyHelperIdentity {
