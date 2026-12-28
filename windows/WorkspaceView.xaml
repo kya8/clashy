@@ -714,17 +714,11 @@
                                     </ComboBox>
                                 </Grid>
                                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
-                                    <TextBox x:Name="Mixed" Header="Mixed port" PlaceholderText="Default" VerticalAlignment="Bottom" />
-                                    <StackPanel Grid.Column="1" Spacing="4">
-                                        <CheckBox x:Name="HttpEnabled" Content="HTTP port" IsChecked="True" />
-                                        <TextBox x:Name="HttpPort" PlaceholderText="Default" AutomationProperties.Name="HTTP port" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Spacing="4">
-                                        <CheckBox x:Name="SocksEnabled" Content="SOCKS port" IsChecked="True" />
-                                        <TextBox x:Name="Socks" PlaceholderText="Default" AutomationProperties.Name="SOCKS port" />
-                                    </StackPanel>
+                                    <TextBox x:Name="Mixed" Header="Mixed port" PlaceholderText="From configuration" />
+                                    <TextBox Grid.Column="1" x:Name="HttpPort" Header="HTTP port" PlaceholderText="From configuration" />
+                                    <TextBox Grid.Column="2" x:Name="Socks" Header="SOCKS port" PlaceholderText="From configuration" />
                                 </Grid>
-                                <TextBlock Text="Leave ports blank to inherit. Uncheck a listener to remove it, or use 0 to disable the mixed port." TextWrapping="Wrap" Style="{StaticResource Hint}" />
+                                <TextBlock Text="Leave a field empty to use the configuration. Enter 0 to disable a port." TextWrapping="Wrap" Style="{StaticResource Hint}" />
                                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
                                     <ComboBox x:Name="AllowLan" Header="Allow LAN" HorizontalAlignment="Stretch">
                                         <x:String>From configuration</x:String><x:String>On</x:String><x:String>Off</x:String>

@@ -101,23 +101,14 @@ WorkspaceView::WorkspaceView(MainWindow& window)
         if (!path.empty()) Binary().Text(path);
     }));
     UseBundled().Click(listen([this](auto&&, auto&&) { Binary().Text(L""); }));
-    HttpEnabled().Click(listen([this](auto&&, auto&&) { HttpPort().IsEnabled(HttpEnabled().IsChecked().Value()); }));
-    SocksEnabled().Click(listen([this](auto&&, auto&&) { Socks().IsEnabled(SocksEnabled().IsChecked().Value()); }));
     RevertOptions().Click(listen([this](auto&&, auto&&) { show_options(); }));
     ApplyOptions().Click(listen([this](auto&&, auto&&) {
-        auto port = [](TextBox const& box) -> std::optional<uint16_t> {
-            if (!box.IsEnabled()) return uint16_t{};
-            auto value = to_string(box.Text());
-            value.erase(0, value.find_first_not_of(" \t"));
-            value.erase(value.find_last_not_of(" \t") + 1);
-            return clashy::parse_port(value);
-        };
         try {
             clashy::Options next;
             next.executable = Binary().Text();
-            next.mixed = port(Mixed());
-            next.http = port(HttpPort());
-            next.socks = port(Socks());
+            next.mixed = clashy::parse_port(to_string(Mixed().Text()));
+            next.http = clashy::parse_port(to_string(HttpPort().Text()));
+            next.socks = clashy::parse_port(to_string(Socks().Text()));
             next.mode = clashy::routing_mode(Routing().SelectedIndex() - 1);
             next.ipv6 = clashy::flag_value(Ipv6().SelectedIndex());
             next.lan = clashy::flag_value(AllowLan().SelectedIndex());
@@ -313,13 +304,8 @@ void WorkspaceView::show_options() {
     TunStrict().SelectedIndex(clashy::flag_index(o.tun_strict_route));
     Binary().Text(o.executable);
     Mixed().Text(to_hstring(clashy::port_text(o.mixed)));
-    auto port = [](TextBox const& box, CheckBox const& enabled, std::optional<uint16_t> value) {
-        enabled.IsChecked(value != 0);
-        box.IsEnabled(value != 0);
-        box.Text(value == 0 ? L"" : to_hstring(clashy::port_text(value)));
-    };
-    port(HttpPort(), HttpEnabled(), o.http);
-    port(Socks(), SocksEnabled(), o.socks);
+    HttpPort().Text(to_hstring(clashy::port_text(o.http)));
+    Socks().Text(to_hstring(clashy::port_text(o.socks)));
     Routing().SelectedIndex(clashy::mode_index(o.mode) + 1);
     AllowLan().SelectedIndex(clashy::flag_index(o.lan));
     Ipv6().SelectedIndex(clashy::flag_index(o.ipv6));

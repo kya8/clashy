@@ -25,6 +25,9 @@ static std::optional<uint16_t> parse_number(std::string_view text, uint16_t mini
 }
 
 std::optional<uint16_t> parse_port(std::string_view text) {
+    auto first = text.find_first_not_of(" \t");
+    if (first == text.npos) return std::nullopt;
+    text = text.substr(first, text.find_last_not_of(" \t") - first + 1);
     return parse_number(text, 0, "Enter a port between 0 and 65535 or leave it blank.");
 }
 

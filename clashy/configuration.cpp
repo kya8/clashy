@@ -454,14 +454,12 @@ string compile(std::string_view yaml, Document kind, ConfigOptions const& option
         if (!number) return;
         if (*number && !ports.insert(*number).second)
             throw runtime_error("Use a different port for each proxy listener.");
-        if (*number == 0 && key != "mixed-port") fields.erase(key);
-        else fields[std::move(key)] = plain(std::to_string(*number));
+        fields[std::move(key)] = plain(std::to_string(*number));
     };
     listener("mixed-port", options.mixed);
     listener("port", options.http);
     listener("socks-port", options.socks);
-    if (!options.http && !options.socks && !fields.contains("mixed-port") &&
-        !fields.contains("port") && !fields.contains("socks-port"))
+    if (!fields.contains("mixed-port") && !fields.contains("port") && !fields.contains("socks-port"))
         fields["mixed-port"] = plain("7890");
     if (options.mode) fields["mode"] = text(mode_keys.at(static_cast<size_t>(*options.mode)));
     if (options.log_level) fields["log-level"] = text(log_level_keys.at(static_cast<size_t>(*options.log_level)));

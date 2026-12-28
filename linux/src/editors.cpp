@@ -266,7 +266,10 @@ void App::render_options() {
     auto mixed = port("Mixed port",o.mixed);
     auto http = port("HTTP port",o.http);
     auto socks = port("SOCKS port",o.socks);
-    add(list,label("Leave blank to inherit a port or enter 0 to disable it.","dim-label"));
+    auto hint = label("Leave a field empty to use the configuration. 0 to disable a port.","dim-label");
+    gtk_label_set_ellipsize(GTK_LABEL(hint),PANGO_ELLIPSIZE_NONE);
+    gtk_label_set_wrap(GTK_LABEL(hint),true);
+    add(list,hint);
     auto lan = option("Allow LAN",o.lan);
     string ranges;
     for (auto const& cidr : o.allowed_ranges()) ranges += (ranges.empty() ? "" : "; ") + cidr;

@@ -3,8 +3,8 @@ import SwiftUI
 struct CoreDraft: Equatable {
     var overrides: CoreOverrides
     var mixed_port: String
-    var http_port: ListenerDraft
-    var socks_port: ListenerDraft
+    var http_port: String
+    var socks_port: String
     var allowed_lan_ranges: [LANRange]
     var tun_mtu: String
     var tun_exclusions: [LANRange]
@@ -20,8 +20,8 @@ struct CoreDraft: Equatable {
     init(_ current: CoreOverrides) {
         overrides = current
         mixed_port = current.mixed_port.map(String.init) ?? ""
-        http_port = ListenerDraft(current.http_port)
-        socks_port = ListenerDraft(current.socks_port)
+        http_port = current.http_port.map(String.init) ?? ""
+        socks_port = current.socks_port.map(String.init) ?? ""
         allowed_lan_ranges = (current.lan_allowed_ips ?? []).enumerated().map { LANRange(id: $0, text: $1) }
         tun_mtu = current.tun_mtu.map(String.init) ?? ""
         tun_exclusions = (current.tun_exclusions ?? []).enumerated().map { LANRange(id: $0, text: $1) }
@@ -30,35 +30,32 @@ struct CoreDraft: Equatable {
     private var mtu: String { tun_mtu.trimmingCharacters(in: .whitespaces) }
     var valid_mtu: Bool { mtu.isEmpty || (UInt16(mtu) ?? 0) > 0 }
 
+    private struct Port {
+        let value: Int?
+
+        init?(_ text: String) {
+            let raw = text.trimmingCharacters(in: .whitespaces)
+            if raw.isEmpty {
+                value = nil
+            } else {
+                guard raw.first?.isNumber == true, let port = UInt16(raw) else { return nil }
+                value = Int(port)
+            }
+        }
+    }
+
     var proposed: CoreOverrides? {
-        let raw = mixed_port.trimmingCharacters(in: .whitespaces)
-        let mixed = Int(raw)
-        guard raw.isEmpty || (0...65_535).contains(mixed ?? -1),
-              http_port.is_valid, socks_port.is_valid else { return nil }
+        guard let mixed = Port(mixed_port), let http = Port(http_port), let socks = Port(socks_port) else { return nil }
         var result = overrides
-        result.mixed_port = mixed
-        result.http_port = http_port.value
-        result.socks_port = socks_port.value
+        result.mixed_port = mixed.value
+        result.http_port = http.value
+        result.socks_port = socks.value
         let ranges = allowed_lan_ranges.map(\.cidr)
         result.lan_allowed_ips = ranges.isEmpty ? nil : ranges
         result.tun_mtu = UInt16(mtu)
         result.tun_exclusions = tun_exclusions.isEmpty ? nil : tun_exclusions.map(\.cidr)
         return result
     }
-}
-
-struct ListenerDraft: Equatable {
-    var enabled: Bool
-    var number: String
-
-    init(_ port: Int?) {
-        enabled = port != 0
-        number = enabled ? port.map(String.init) ?? "" : ""
-    }
-
-    private var trimmed: String { number.trimmingCharacters(in: .whitespaces) }
-    var value: Int? { enabled ? Int(trimmed) : 0 }
-    var is_valid: Bool { !enabled || trimmed.isEmpty || (1...65_535).contains(value ?? 0) }
 }
 
 struct CoreSettingsView: View {
@@ -129,17 +126,16 @@ struct CoreSettingsView: View {
                 }
 
                 Section {
-                    TextField("Mixed port", text: draft.mixed_port, prompt: Text("From configuration"))
-                        .monospacedDigit()
-                    listener_field("HTTP port", draft: draft.http_port)
-                    listener_field("SOCKS port", draft: draft.socks_port)
+                    port_field("Mixed port", text: draft.mixed_port)
+                    port_field("HTTP port", text: draft.http_port)
+                    port_field("SOCKS port", text: draft.socks_port)
                 } header: {
                     Text("Proxy Ports")
                 } footer: {
                     if proposed == nil {
-                        Text("Enter a port between 1 and 65535. Only the mixed port accepts 0.").foregroundStyle(.red)
+                        Text("Enter a port between 0 and 65535 or leave it blank.").foregroundStyle(.red)
                     } else {
-                        Text("Leave a field empty to use the configuration. Turn off a switch to remove that listener. The mixed port is independent and can be disabled with 0.")
+                        Text("Leave a field empty to use the configuration. Enter 0 to disable a port.")
                     }
                 }
 
@@ -186,23 +182,9 @@ struct CoreSettingsView: View {
         .disabled(!model.storage_available)
     }
 
-    private func listener_field(_ title: String, draft: Binding<ListenerDraft>) -> some View {
-        HStack(spacing: 12) {
-            Text(title)
-            Spacer()
-            if draft.wrappedValue.enabled {
-                TextField(title, text: draft.number, prompt: Text("From configuration"))
-                    .labelsHidden()
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-            } else {
-                Text("Disabled").foregroundStyle(.secondary)
-            }
-            Toggle("Enable \(title)", isOn: draft.enabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
+    private func port_field(_ title: String, text: Binding<String>) -> some View {
+        TextField(title, text: text, prompt: Text("From configuration"))
+            .monospacedDigit()
     }
 
     private func boolean_picker(_ title: String, selection: Binding<Bool?>) -> some View {

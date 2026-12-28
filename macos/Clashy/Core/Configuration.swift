@@ -34,8 +34,6 @@ struct CoreOverrides: Codable, Equatable {
     var mode: RoutingMode?
     var log_level: LogLevel?
     var mixed_port: Int?
-    // Keep the existing saved representation. nil inherits, 0 removes the
-    // dedicated listener, and a positive value sets its port.
     var http_port: Int?
     var socks_port: Int?
     var allow_lan: Bool?
