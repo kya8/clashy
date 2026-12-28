@@ -193,6 +193,8 @@ jobs:
           gh release create "$TAG" "${assets[@]}" "${release_flags[@]}" --notes-file - <<EOF
           - Windows: The **.msi** installer installs the Clash core by default.
             The portable ZIP includes the core.
+            See the [Windows TUN patches and helper]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/windows/tun)
+            and [build instructions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/doc/development.md#bundling-mihomo).
           - On macOS, choose **-with-core.zip** for the bundled core or the
             smaller ZIP to supply your own.
           - Linux: All tarballs include the core and require Wayland and glibc 2.35 or later.

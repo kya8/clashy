@@ -25,15 +25,23 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-          submodules: ${{ inputs.tag != '' }}
+          submodules: true
           persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: third_party/mihomo/go.sum
+
+      - name: Build the patched Windows core
+        shell: pwsh
+        run: ./build.ps1 mihomo (Join-Path $env:RUNNER_TEMP "core-$env:ARCH") -Arch $env:ARCH
 
       - name: Build the portable ZIP without the Clash core
         if: inputs.tag == ''
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          git submodule update --init --depth 1 -- third_party/libyaml third_party/quickjs
           $env:MIHOMO_BINARY = $null
           ./build.ps1 unsigned -Arch $env:ARCH -Format zip
 
@@ -43,12 +51,6 @@ jobs:
           path: build/windows/ci/clashy-windows-${{ matrix.arch }}-unsigned.zip
           archive: false
           if-no-files-found: error
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: inputs.tag != ''
-        with:
-          go-version: '1.27.x'
-          cache-dependency-path: third_party/mihomo/go.sum
 
       - name: Build the installer and portable ZIP with the Clash core
         if: inputs.tag != ''
@@ -61,7 +63,6 @@ jobs:
               throw 'The Windows build version does not match the release tag.'
           }
           $core = Join-Path $env:RUNNER_TEMP "core-$env:ARCH"
-          ./build.ps1 mihomo $core -Arch $env:ARCH
           $env:MIHOMO_BINARY = Join-Path $core 'mihomo.exe'
           ./build.ps1 unsigned -Arch $env:ARCH -Format both -WithCoreOnly
 

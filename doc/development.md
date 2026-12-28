@@ -32,10 +32,12 @@ Use an annotated release tag or its `git describe` version.
 
 Use PowerShell 7.4 or later, Visual Studio 2026 with the C++ desktop tools
 (v145), Windows SDK 10.0.26100.0 and CMake with the Visual Studio 2026
-generator. MSBuild restores the NuGet packages.
+generator. The TUN helper also requires Go, Python 3 and the pinned Mihomo
+source. MSBuild restores the NuGet packages.
 
 ```powershell
-git submodule update --init -- third_party/libyaml third_party/quickjs
+git submodule update --init -- third_party/libyaml third_party/quickjs `
+    third_party/mihomo
 .\build.ps1
 ```
 

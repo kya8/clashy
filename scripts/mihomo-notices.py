@@ -13,13 +13,22 @@ def go(*args):
 
 def package_dirs():
     go_root, go_version = go("env", "GOROOT", "GOVERSION")
-    # A replacement supplies the actual source directory and license.
+    # Read licenses from the replacement, keeping local build paths private.
     template = (
         "{{.Dir}}\t{{with .Module}}{{.Dir}}\t{{.Path}} {{.Version}}"
-        "{{with .Replace}} => {{.Path}} {{.Version}}{{end}}{{end}}"
+        "{{with .Replace}}{{if .Version}} => {{.Path}} {{.Version}}"
+        "{{else}} (local patch){{end}}{{end}}{{end}}"
     )
     modules = defaultdict(set)
-    for line in go("list", "-deps", *sys.argv[1:], "-f", template, "."):
+    flags = sys.argv[1:]
+    targets = ["."]
+    if "--" in flags:
+        split = flags.index("--")
+        flags, targets = flags[:split], flags[split + 1:]
+        template = '{{if .DepOnly}}' + template + '{{end}}'
+    for line in go("list", "-deps", *flags, "-f", template, *targets):
+        if not line:
+            continue
         package, module = line.split("\t", 1)
         if module:
             root, label = module.split("\t")

@@ -75,8 +75,8 @@ Usage: ./build.ps1 [debug|release] [-Arch ARM64|x64]    Build Clashy (default de
                                                        Package Clashy for distribution
        ./build.ps1 mihomo OUTPUT_DIR [-Arch ARM64|x64]  Build the pinned core in a new directory
 
-Initialize third_party/libyaml and third_party/quickjs with git submodule update --init.
-Building the core also requires third_party/mihomo, Go and Python.
+Initialize third_party/libyaml, third_party/quickjs and third_party/mihomo
+with git submodule update --init. The TUN helper requires Go and Python.
 
 Unsigned builds produce a portable ZIP. Set MIHOMO_BINARY to a matching core
 executable next to LICENSE.txt and Notices.txt to also build a -with-core ZIP
@@ -106,6 +106,7 @@ if ($Mode -eq 'unsigned' -and ($Format -ne 'zip' -or $WithCoreOnly) -and !$env:M
 
 Assert-Submodule libyaml
 Assert-Submodule quickjs
+Assert-Submodule mihomo
 $config = if ($Mode -eq 'debug') { 'Debug' } else { 'Release' }
 $msbuild = Find-MSBuild
 $revision = Get-Revision
@@ -134,6 +135,10 @@ function Build-App([switch] $Installer) {
     & $msbuild "$PSScriptRoot/windows/Clashy.vcxproj" -restore "-p:Platform=$Arch" "-p:Configuration=$config" `
         "-p:ClashyRevision=$revision" "-p:WindowsAppSDKSelfContained=$($Installer.IsPresent)" -v:minimal -nologo
     Write-Host "Built $out/Clashy.exe"
+    New-Item -ItemType Directory -Force "$out/Tun" | Out-Null
+    foreach ($file in 'ClashyTun.exe', 'Notices.txt') {
+        Copy-Item -LiteralPath "$helper/$file" -Destination "$out/Tun"
+    }
     if ($env:MIHOMO_BINARY) { Copy-Core (Get-Item -LiteralPath $env:MIHOMO_BINARY) $out }
     if ($Mode -ne 'unsigned') { return }
 
@@ -141,6 +146,7 @@ function Build-App([switch] $Installer) {
     New-Item -ItemType Directory -Force $ci | Out-Null
     $base = "$ci/clashy-windows-$($Arch.ToLowerInvariant())-unsigned"
     $files = 'Clashy.exe', 'Clashy.pri', 'App.xbf', 'MainWindow.xbf', 'WorkspaceView.xbf',
+        'Tun/ClashyTun.exe', 'Tun/Notices.txt',
         'Scout.png', 'Summit.png', 'Crest.png', 'Tidepool.png', 'LICENSE.txt', 'libyaml-LICENSE.txt', 'quickjs-LICENSE.txt'
     if ($Installer) {
         & "$PSScriptRoot/windows/installer/build.ps1" -MSBuild $msbuild -AppDir $out -Arch $Arch `
@@ -156,5 +162,11 @@ function Build-App([switch] $Installer) {
     }
 }
 
-if ($Mode -ne 'unsigned' -or $Format -ne 'msi') { Build-App }
-if ($Mode -eq 'unsigned' -and $Format -ne 'zip') { Build-App -Installer }
+$helper = "$PSScriptRoot/build/windows/tun/$Arch-$([guid]::NewGuid())"
+try {
+    & "$PSHOME/pwsh.exe" -NoProfile -File "$PSScriptRoot/windows/prepare-core.ps1" $helper $Arch -Helper
+    if ($Mode -ne 'unsigned' -or $Format -ne 'msi') { Build-App }
+    if ($Mode -eq 'unsigned' -and $Format -ne 'zip') { Build-App -Installer }
+} finally {
+    if (Test-Path -LiteralPath $helper) { Remove-Item -LiteralPath $helper -Recurse -Force }
+}
