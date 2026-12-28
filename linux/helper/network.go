@@ -38,7 +38,7 @@ const (
 type tunnel struct {
 	settings
 	link   netlink.Link
-	file   *os.File
+	fd     *int // nil until opened, since descriptor 0 is valid
 	routes []netip.Prefix
 	rules  []*netlink.Rule
 }
@@ -76,7 +76,9 @@ func (t *tunnel) prepare() error {
 	if err != nil {
 		return err
 	}
-	t.file = os.NewFile(uintptr(fd), "clashy-tun")
+	// Only the core handles packets. Wrapping this nonblocking descriptor
+	// in os.File would also register it with the helper's Go poller.
+	t.fd = &fd
 	ifr, err := unix.NewIfreq(device)
 	if err != nil {
 		return err

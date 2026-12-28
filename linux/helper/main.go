@@ -99,7 +99,7 @@ func (s *service) Prepare(sender dbus.Sender, version uint32, config string) (db
 		pair, err = unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
 		if err == nil {
 			s.monitor, s.notify = os.NewFile(uintptr(pair[0]), "session"), os.NewFile(uintptr(pair[1]), "monitor")
-			err = unix.Sendmsg(pair[1], []byte{1}, unix.UnixRights(int(s.tun.file.Fd())), nil, unix.MSG_NOSIGNAL)
+			err = unix.Sendmsg(pair[1], []byte{1}, unix.UnixRights(*s.tun.fd), nil, unix.MSG_NOSIGNAL)
 		}
 	}
 	if err != nil {
@@ -151,8 +151,8 @@ func (s *service) resetTunnel() error {
 			err = errors.Join(err, netlink.LinkDel(link))
 		}
 	}
-	if s.tun.file != nil {
-		s.tun.file.Close()
+	if s.tun.fd != nil {
+		err = errors.Join(err, unix.Close(*s.tun.fd))
 	}
 	if s.notify != nil {
 		s.notify.Close()
