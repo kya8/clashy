@@ -2,11 +2,17 @@
 #include <clashy/desktop/client.hpp>
 #include "Core.hpp"
 #include <shlobj.h>
+#include <winsvc.h>
 
 namespace clashy {
 fs::path settings_path() { return data_path() / L"settings.json"; }
 fs::path proxy_path() { return data_path() / L"proxy-backup.json"; }
 fs::path subscription_path() { return data_path() / L"subscriptions"; }
+bool tun_helper_installed() {
+    using Service = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&CloseServiceHandle)>;
+    Service manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), CloseServiceHandle);
+    return manager && Service(OpenServiceW(manager.get(), L"ClashyTun", SERVICE_QUERY_STATUS), CloseServiceHandle);
+}
 fs::path native_path(wstring const& path) { return path; }
 bool is_executable(fs::path const& path) { std::error_code ec; return fs::is_regular_file(path, ec); }
 std::string utf8(wstring const& s) { return winrt::to_string(s); }
@@ -56,10 +62,11 @@ public:
 
     std::optional<Launch> wait(std::chrono::milliseconds delay) override {
         auto timeout = delay.count() < 0 ? INFINITE : static_cast<DWORD>(delay.count());
-        std::array<HANDLE, names.size() + 2> handles{wake.get()};
+        std::array<HANDLE, names.size() + 3> handles{wake.get()};
         for (size_t i = 0; i < signals.size(); ++i) handles[i + 1] = signals[i].get();
-        handles.back() = core.process();
-        auto count = static_cast<DWORD>(handles.size() - !core.process());
+        auto count = static_cast<DWORD>(names.size() + 1);
+        if (auto process = core.process()) handles[count++] = process;
+        if (auto tunnel = core.tun_event()) handles[count++] = tunnel;
         auto result = WaitForMultipleObjects(count, handles.data(), FALSE, timeout);
         if (result == WAIT_FAILED) winrt::throw_last_error();
         if (result >= WAIT_OBJECT_0 + 1 && result <= WAIT_OBJECT_0 + signals.size()) {

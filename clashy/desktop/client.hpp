@@ -31,6 +31,8 @@ public:
 
     static Job toggle_core();
     static Job toggle_proxy();
+    static Job set_tun(bool enabled);
+    static Job manage_tun(bool install);
     static Job set_mode(int index);
     static Job select(wstring group, wstring target);
     static Job close_connections(std::vector<wstring> ids);

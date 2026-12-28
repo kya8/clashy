@@ -146,21 +146,29 @@ struct Client::Worker {
         for (auto& check : checks) check.name.clear();
     }
 
-    void enable_proxy(wstring const& bypass) {
+    void verify_proxy() {
         if (!state.running) throw runtime_error("Start the Clash core before enabling the system proxy.");
         auto const& status = state.status;
         if (!status.proxy_error.empty()) throw runtime_error(utf8(status.proxy_error));
+        if (!status.ports.enabled()) throw runtime_error("Enable a local proxy listener first.");
         auto [http, socks] = status.ports;
         if ((http && !core.owns_listener(http, status.host)) ||
             (socks && !core.owns_listener(socks, status.host)))
             throw runtime_error("Clash does not own the configured proxy listener. Check for port conflicts.");
-        proxy.enable(status, bypass);
+    }
+
+    void enable_proxy(wstring const& bypass) {
+        verify_proxy();
+        proxy.enable(state.status, bypass);
     }
 
     void stopped() {
         cancel_checks();
         core.stop();
         state.running = false;
+        state.tun = false;
+        state.tun_transition.clear();
+        state.tun_error.clear();
         state.status = {};
         state.proxies = {};
         rules.reset();
@@ -172,6 +180,70 @@ struct Client::Worker {
         Update update;
         announce(update);
         publish(std::move(update));
+    }
+
+    void attach_tun(bool enable, int previous_mode) {
+        cancel_checks();
+        rules.reset();
+        state.rule_count.reset();
+        core.set_tun(enable, cancellation.get_token());
+        connect(state.settings);
+        // The mode may have been patched since the last full configuration.
+        if (previous_mode >= 0 && state.status.mode != previous_mode) {
+            core.mode(previous_mode);
+            state.status = core.status(state.settings.options);
+            if (state.status.mode != previous_mode) throw runtime_error("Could not restore the routing mode.");
+        }
+        if (proxy.active()) verify_proxy();
+        if (enable && !core.tun_healthy()) throw runtime_error("The TUN helper disconnected.");
+        state.tun = enable;
+    }
+
+    void recover_tun(wstring reason, int previous_mode) {
+        // Never apply launch preferences during recovery. In particular the
+        // user may have changed System Proxy independently since launch.
+        state.tun = false;
+        state.tun_transition = L"Stopping";
+        Update pending;
+        announce(pending);
+        publish(std::move(pending));
+        Update notice;
+        notice.notice = Update::Notice::tun;
+        try {
+            attach_tun(false, previous_mode);
+        } catch (...) {
+            reason += L" Could not restore Clash. " + error_text();
+            stopped();
+            state.failed = true;
+            state.settings.resume = false;
+            try { proxy.restore(); save(); } catch (...) { reason += L" " + error_text(); }
+        }
+        state.tun_transition.clear();
+        state.tun_error = L"TUN is off. " + reason;
+        state.tun_helper_installed = tun_helper_installed();
+        core.record(state.tun_error);
+        notice.error = state.tun_error;
+        announce(notice);
+        publish(std::move(notice));
+    }
+
+    void set_tun(bool enable) {
+        if (state.tun == enable) return;
+        if (!state.running) throw runtime_error("Start the Clash core before enabling TUN.");
+        auto previous_mode = state.status.mode;
+        state.tun_error.clear();
+        state.tun_transition = enable ? L"Starting" : L"Stopping";
+        Update update;
+        announce(update);
+        publish(std::move(update));
+        try {
+            attach_tun(enable, previous_mode);
+            if (enable) state.tun_helper_installed = true;
+            state.tun_transition.clear();
+            core.record(enable ? L"Enabled TUN" : L"Disabled TUN");
+        } catch (...) {
+            recover_tun(error_text(), previous_mode);
+        }
     }
 
     void start() {
@@ -199,7 +271,8 @@ struct Client::Worker {
             save();
             throw;
         }
-        if (state.settings.preferences.enable_proxy || proxy.active()) {
+        if (state.settings.preferences.enable_tun && !cancellation.stop_requested()) set_tun(true);
+        if (state.running && (state.settings.preferences.enable_proxy || proxy.active())) {
             try { enable_proxy(state.settings.preferences.bypass); }
             catch (...) { proxy.restore(); throw; }
         }
@@ -220,8 +293,9 @@ struct Client::Worker {
                 cancel_checks();
                 rules.reset();
                 state.rule_count.reset();
-                core.reload(yaml);
+                core.reload(yaml, cancellation.get_token());
                 connect(next);
+                if (state.tun && !core.tun_healthy()) throw runtime_error("The TUN helper disconnected.");
             }
             // A retained desktop proxy must accept new bypasses before we save them.
             if ((live || next.preferences.bypass != state.settings.preferences.bypass) && proxy.active()) {
@@ -234,14 +308,20 @@ struct Client::Worker {
         } catch (...) {
             try {
                 if (live) {
-                    core.restore(previous_mode);
+                    core.restore(previous_mode, cancellation.get_token());
                     connect(state.settings);
+                    if (state.tun && !core.tun_healthy()) throw runtime_error("The TUN helper disconnected.");
                 }
                 if (changed_proxy) enable_proxy(state.settings.preferences.bypass);
             } catch (...) {
-                proxy.restore();
-                stopped();
-                throw runtime_error("Could not restore the running configuration. Clash was stopped.");
+                if (live && state.tun) {
+                    recover_tun(L"Could not restore the previous tunnel. " + error_text(), previous_mode);
+                    if (state.running && changed_proxy) enable_proxy(state.settings.preferences.bypass);
+                } else {
+                    stopped();
+                    proxy.restore();
+                    throw runtime_error("Could not restore the running configuration. Clash was stopped.");
+                }
             }
             throw;
         }
@@ -378,6 +458,7 @@ struct Client::Worker {
             save();
         }
         state.login = login_enabled();
+        state.tun_helper_installed = tun_helper_installed();
         bool resume = state.settings.resume;
         initial.completed = !resume;
         announce(initial);
@@ -427,7 +508,14 @@ struct Client::Worker {
                 return;
             }
 
-            if (state.running && events.exited()) {
+            bool exited = state.running && events.exited();
+            if (state.tun && (exited || !core.tun_healthy())) {
+                recover_tun(exited ? L"Clash exited unexpectedly." : L"The TUN helper disconnected.",
+                            state.status.mode);
+                next = clock::now();
+                continue;
+            }
+            if (exited) {
                 stopped();
                 state.settings.resume = false;
                 state.failed = true;
@@ -624,6 +712,20 @@ Client::Job Client::set_proxy(bool enabled) {
 
 Client::Job Client::toggle_proxy() {
     return [](Worker& w) { set_proxy(!w.proxy.active())(w); };
+}
+
+Client::Job Client::set_tun(bool enabled) {
+    return [enabled](Worker& w) { w.set_tun(enabled); };
+}
+
+Client::Job Client::manage_tun(bool install) {
+    return [install](Worker& w) {
+        if (w.state.tun) throw runtime_error("Turn off TUN before changing the helper.");
+        manage_tun_helper(install);
+        w.state.tun_helper_installed = tun_helper_installed();
+        w.state.tun_error.clear();
+        w.core.record(install ? L"Installed the TUN helper" : L"Removed the TUN helper");
+    };
 }
 
 Client::Job Client::set_mode(int index) {

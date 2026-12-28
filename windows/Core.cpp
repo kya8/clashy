@@ -4,6 +4,7 @@
 #include <clashy/network.hpp>
 #include <bcrypt.h>
 #include <winhttp.h>
+#include <winsvc.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
@@ -97,10 +98,12 @@ std::vector<wchar_t> environment() {
     check_bool(block != nullptr);
     std::vector<wchar_t> result;
     for (auto p = block.get(); *p; p += wcslen(p) + 1) {
-        if (!_wcsnicmp(p, L"CLASH_", 6) || !_wcsnicmp(p, L"SAFE_PATHS=", 11) ||
+        if (!_wcsnicmp(p, L"CLASHY_TUN=", 11) || !_wcsnicmp(p, L"CLASH_", 6) || !_wcsnicmp(p, L"SAFE_PATHS=", 11) ||
             !_wcsnicmp(p, L"SKIP_SAFE_PATH_CHECK=", 21)) continue;
         result.insert(result.end(), p, p + wcslen(p) + 1);
     }
+    constexpr wchar_t protocol[] = L"CLASHY_TUN=1";
+    result.insert(result.end(), std::begin(protocol), std::end(protocol));
     result.push_back(0);
     return result;
 }
@@ -195,6 +198,167 @@ void Core::clear_logs() {
     history.clear();
 }
 
+void manage_tun_helper(bool install) {
+    auto helper = bundled_core().parent_path().parent_path() / L"Tun" / L"ClashyTun.exe";
+    if (!fs::is_regular_file(helper)) throw runtime_error("The Clashy TUN installer is missing.");
+    auto args = install ? std::format(L"install {}", GetCurrentProcessId()) : wstring(L"remove");
+    SHELLEXECUTEINFOW action{sizeof(action)};
+    action.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    action.lpVerb = L"runas";
+    action.lpFile = helper.c_str();
+    action.lpParameters = args.c_str();
+    action.nShow = SW_HIDE;
+    check_bool(ShellExecuteExW(&action));
+    winrt::handle installer(action.hProcess);
+    DWORD code{};
+    if (!installer || WaitForSingleObject(installer.get(), INFINITE) != WAIT_OBJECT_0 ||
+        !GetExitCodeProcess(installer.get(), &code) || code != 0)
+        throw runtime_error("The TUN helper installer did not complete. Check administrator permissions.");
+}
+
+struct Core::TunSession {
+    // One overlapped read remains pending while the session is active.
+    // The worker waits on its event alongside the core process.
+    winrt::handle pipe, event;
+    OVERLAPPED monitor{};
+    BYTE notification{};
+
+    TunSession(DWORD pid, std::stop_token cancellation) {
+        using Service = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&CloseServiceHandle)>;
+        Service manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), CloseServiceHandle);
+        Service service(OpenServiceW(manager.get(), L"ClashyTun", SERVICE_QUERY_STATUS | SERVICE_START),
+                        CloseServiceHandle);
+        if (!service) throw runtime_error("Install or update the helper in Settings > TUN.");
+        if (!StartServiceW(service.get(), 0, nullptr) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING)
+            throw runtime_error("Could not start the TUN helper. Update it in Settings > TUN.");
+        auto deadline = std::chrono::steady_clock::now() + 10s;
+        while (!cancellation.stop_requested() && std::chrono::steady_clock::now() < deadline) {
+            SERVICE_STATUS_PROCESS status{};
+            DWORD bytes{};
+            check_bool(QueryServiceStatusEx(service.get(), SC_STATUS_PROCESS_INFO,
+                       reinterpret_cast<BYTE*>(&status), sizeof(status), &bytes));
+            if (status.dwCurrentState == SERVICE_STOPPED) break;
+            if (status.dwCurrentState == SERVICE_RUNNING) {
+                constexpr DWORD access = (FILE_GENERIC_READ | FILE_GENERIC_WRITE) & ~FILE_CREATE_PIPE_INSTANCE;
+                auto file = CreateFileW(LR"(\\.\pipe\Clashy.Tun.1)", access,
+                                        0, nullptr, OPEN_EXISTING,
+                                        FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+                if (file != INVALID_HANDLE_VALUE) {
+                    pipe.attach(file);
+                    ULONG remote{};
+                    if (!GetNamedPipeServerProcessId(file, &remote) || remote != status.dwProcessId)
+                        throw runtime_error("The TUN helper could not be authenticated.");
+                    exchange(&pid, sizeof(pid), 1, cancellation);
+                    return;
+                }
+            }
+            std::this_thread::sleep_for(50ms);
+        }
+        throw runtime_error("The TUN helper is busy or unavailable. Check its installation.");
+    }
+
+    ~TunSession() {
+        if (monitor.hEvent) {
+            CancelIoEx(pipe.get(), &monitor);
+            DWORD bytes{};
+            GetOverlappedResult(pipe.get(), &monitor, &bytes, TRUE);
+        }
+    }
+
+    void exchange(void* message, DWORD length, BYTE expected, std::stop_token cancellation) {
+        winrt::handle done(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        check_bool(bool(done));
+        auto transfer = [&](bool read, void* data, DWORD size) {
+            OVERLAPPED operation{};
+            operation.hEvent = done.get();
+            DWORD bytes{};
+            bool started = read ? ReadFile(pipe.get(), data, size, &bytes, &operation) :
+                                  WriteFile(pipe.get(), data, size, &bytes, &operation);
+            if (!started && GetLastError() == ERROR_IO_PENDING) {
+                std::stop_callback cancel(cancellation, [&] { CancelIoEx(pipe.get(), &operation); });
+                if (WaitForSingleObject(done.get(), 15000) != WAIT_OBJECT_0)
+                    CancelIoEx(pipe.get(), &operation);
+                started = GetOverlappedResult(pipe.get(), &operation, &bytes, TRUE);
+            }
+            if (!started || bytes != size)
+                throw runtime_error(expected == 1
+                    ? "The TUN helper rejected this copy of Clashy. Update the helper in Settings > TUN."
+                    : "The TUN helper could not apply the network settings. Check Logs and TUN settings.");
+        };
+        transfer(false, message, length);
+        BYTE reply{};
+        transfer(true, &reply, 1);
+        if (reply != expected) throw runtime_error("Update the helper in Settings > TUN.");
+    }
+
+    void commit(bool tcp_forwarder, std::stop_token cancellation) {
+        BYTE command = tcp_forwarder ? 3 : 2;
+        exchange(&command, 1, 2, cancellation);
+        event.attach(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        check_bool(bool(event));
+        monitor.hEvent = event.get();
+        if (ReadFile(pipe.get(), &notification, 1, nullptr, &monitor) || GetLastError() != ERROR_IO_PENDING)
+            throw runtime_error("The TUN helper disconnected.");
+    }
+};
+
+Core::Core() = default;
+Core::~Core() { stop(); }
+
+HANDLE Core::tun_event() const {
+    return tunnel ? tunnel->event.get() : nullptr;
+}
+
+bool Core::tun_healthy() const {
+    auto event = tun_event();
+    return event && WaitForSingleObject(event, 0) == WAIT_TIMEOUT;
+}
+
+bool Core::tun_enabled() {
+    return get(L"/configs").GetNamedObject(L"tun").GetNamedBoolean(L"enable");
+}
+
+void Core::enable_tun(std::stop_token cancellation) {
+    if (get(L"/version").GetNamedNumber(L"clashy-tun", 0) != 1)
+        throw runtime_error("This core lacks Clashy TUN protocol 1. Choose the bundled or another compatible core.");
+    if (tun_enabled()) throw runtime_error("Clash already has an unmanaged TUN listener.");
+    tunnel = std::make_unique<TunSession>(GetProcessId(child.get()), cancellation);
+    request(L"/configs", L"PATCH", R"({"tun":{"enable":true}})", 15000);
+    auto active = get(L"/configs").GetNamedObject(L"tun");
+    if (!active.GetNamedBoolean(L"enable"))
+        throw runtime_error("Clash could not open the TUN listener. Check Logs and TUN settings.");
+    if (cancellation.stop_requested()) throw runtime_error("TUN startup cancelled.");
+    auto stack = active.GetNamedString(L"stack");
+    tunnel->commit(!_wcsicmp(stack.c_str(), L"system") || !_wcsicmp(stack.c_str(), L"mixed"), cancellation);
+}
+
+void Core::disable_tun() {
+    if (!tunnel) return;
+    tunnel.reset();
+    request(L"/configs", L"PATCH", R"({"tun":{"enable":false}})");
+    if (tun_enabled()) throw runtime_error("Clash could not disable the TUN listener.");
+}
+
+void Core::set_tun(bool enabled, std::stop_token cancellation) {
+    if (enabled) {
+        enable_tun(cancellation);
+        tun_requested = true;
+        return;
+    }
+    tun_requested = false;
+    if (!pending_reload && child && WaitForSingleObject(child.get(), 0) == WAIT_TIMEOUT) {
+        try {
+            disable_tun();
+            return;
+        } catch (...) {
+            record(L"Restarting Clash to recover ordinary proxy service.");
+        }
+    }
+    close_child();
+    launch(cancellation);
+    pending_reload = false;
+}
+
 void Core::start(fs::path const& binary, fs::path const& directory, std::string_view source,
                  Settings const& settings, std::stop_token cancellation) {
     if (!binary.is_absolute() || !fs::is_regular_file(binary))
@@ -202,7 +366,16 @@ void Core::start(fs::path const& binary, fs::path const& directory, std::string_
     fs::create_directories(directory);
     port = reserve_port();
     secret = random_id();
-    auto config = compile(source, settings);
+    running_config = compile(source, settings);
+    binary_path = binary;
+    working_directory = directory;
+    launch(cancellation);
+}
+
+void Core::launch(std::stop_token cancellation) {
+    auto const& binary = binary_path;
+    auto const& directory = working_directory;
+    auto const& config = running_config;
 
     // Pass configuration through stdin. The anonymous working file disappears
     // with the last handle, and the secret never appears on the command line.
@@ -259,7 +432,6 @@ void Core::start(fs::path const& binary, fs::path const& directory, std::string_
             if (!owns_listener(port)) continue;
             try {
                 get(L"/version");
-                running_config = std::move(config);
                 return;
             } catch (winrt::hresult_error const&) {}
         }
@@ -267,24 +439,32 @@ void Core::start(fs::path const& binary, fs::path const& directory, std::string_
     } catch (...) {
         TerminateProcess(child.get(), 1);
         writer.close();
-        stop();
+        close_child();
         throw;
     }
 }
 
-void Core::stop() noexcept {
+void Core::close_child() noexcept {
+    tunnel.reset();
     job.close();
     if (child) WaitForSingleObject(child.get(), 3000);
     child.close();
     if (reader.joinable()) reader.join();
+}
+
+void Core::stop() noexcept {
+    close_child();
+    tun_requested = pending_reload = false;
+    binary_path.clear();
+    working_directory.clear();
     secret.clear();
     running_config = std::string{};
 }
 
-std::string Core::request(wstring const& path, PCWSTR verb, std::string_view body) {
+std::string Core::request(wstring const& path, PCWSTR verb, std::string_view body, int timeout) {
     if (!child || WaitForSingleObject(child.get(), 0) != WAIT_TIMEOUT)
         throw runtime_error("The Clash core is stopped.");
-    return http(L"127.0.0.1", port, path, false, verb, secret, body);
+    return http(L"127.0.0.1", port, path, false, verb, secret, body, true, timeout);
 }
 JsonObject Core::get(wstring const& path) { return JsonObject::Parse(to_hstring(request(path))); }
 
@@ -292,7 +472,19 @@ std::string Core::compile(std::string_view source, Settings const& settings) con
     return configuration(source, settings, port, to_string(secret));
 }
 
-void Core::reload(std::string_view yaml) {
+void Core::reload(std::string_view yaml, std::stop_token cancellation) {
+    pending_reload = true;
+    if (tun_requested && tun_healthy() && same_tun(running_config, yaml)) {
+        apply(setting_tun(yaml, true));
+        if (!tun_enabled()) throw runtime_error("Clash lost its TUN listener.");
+    } else {
+        disable_tun();
+        apply(yaml);
+        if (tun_requested) enable_tun(cancellation);
+    }
+}
+
+void Core::apply(std::string_view yaml) {
     auto current = get(L"/configs");
     auto release = listeners_to_release(yaml, static_cast<int>(current.GetNamedNumber(L"mixed-port", 0)),
                                         static_cast<int>(current.GetNamedNumber(L"socks-port", 0)));
@@ -307,11 +499,14 @@ void Core::reload(std::string_view yaml) {
     request(L"/configs?force=true", L"PUT", json(data));
 }
 
-void Core::restore(int previous_mode) {
+void Core::restore(int previous_mode, std::stop_token cancellation) {
     // A script may be nondeterministic. Replay the accepted bytes, including
     // any mode change that was patched separately after the last reload.
-    reload(running_config);
+    disable_tun();
+    apply(running_config);
+    if (tun_requested) enable_tun(cancellation);
     mode(previous_mode);
+    pending_reload = false;
 }
 
 void Core::mode(int index) {

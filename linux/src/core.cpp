@@ -1,4 +1,4 @@
-#include "linux.hpp"
+#include "tun.hpp"
 #include <clashy/configuration.hpp>
 #include <clashy/network.hpp>
 #include <curl/curl.h>
@@ -125,7 +125,12 @@ wstring field(Json const& obj, char const* key) {
 class Core final : public CoreBackend {
     pid_t child{};
     uint16_t port{};
-    string base, secret, accepted;
+    string base, secret, accepted, dns_mode;
+    fs::path binary, dir;
+    TunSession tunnel;
+    static constexpr int tun_fd = 3;
+    bool active_tun{}, replacing_tun{}, pending_reload{};
+    std::stop_token cancellation;
     std::mutex log_mutex;
     std::deque<wstring> history;
     std::jthread reader;
@@ -135,6 +140,12 @@ class Core final : public CoreBackend {
         return http(base + path, secret, verb, body.is_null() ? "" : body.dump());
     }
     Json get(string const& path) { return Json::parse(request(path)); }
+    void launch(string const& config, int descriptor = -1);
+    void terminate() noexcept;
+    void stop_tunnel() noexcept;
+    void attach(string_view yaml);
+    void verify_tun();
+    void replace_tun(string_view yaml);
 
     void read_logs(int fd, std::stop_token token) {
         string pending;
@@ -182,21 +193,38 @@ public:
 
     void start(fs::path const&, fs::path const&, string_view, Settings const&, std::stop_token) override;
     void stop() noexcept override;
+    void set_tun(bool enabled, std::stop_token token) override;
+    bool tun_healthy() const override { return active_tun && tunnel.healthy(); }
+    int tun_signal() const { return tunnel.signal_fd(); }
     bool owns_listener(int number, wstring const& host) const override;
     string compile(string_view source, Settings const& settings) const override {
         return configuration(source, settings, port, secret);
     }
-    void reload(string_view yaml) override {
+    void reload(string_view yaml, std::stop_token token) override {
+        cancellation = token;
+        pending_reload = true;
+        if (active_tun && (replacing_tun || !same_tun(accepted,yaml))) return replace_tun(yaml);
         auto current = get("/configs");
         auto release = listeners_to_release(yaml, current.value("mixed-port",0), current.value("socks-port",0));
         Json patch = Json::object();
         if (release.mixed) patch["mixed-port"] = 0;
         if (release.socks) patch["socks-port"] = 0;
         if (!patch.empty()) request("/configs","PATCH",patch);
-        request("/configs?force=true","PUT",{{"payload",yaml}});
+        if (active_tun) {
+            request("/configs?force=true","PUT",{{"payload",setting_tun(yaml,true,tun_fd,true)}});
+            verify_tun();
+        } else request("/configs?force=true","PUT",{{"payload",yaml}});
     }
-    void accept(string yaml) override { accepted = std::move(yaml); }
-    void restore(int previous) override { reload(accepted); mode(previous); }
+    void accept(string yaml) override {
+        accepted = std::move(yaml);
+        replacing_tun = pending_reload = false;
+    }
+    void restore(int previous, std::stop_token token) override {
+        cancellation = token;
+        reload(accepted,token);
+        mode(previous);
+        replacing_tun = pending_reload = false;
+    }
     void mode(int index) override { request("/configs","PATCH",{{"mode",mode_keys.at(index)}}); }
     void select(wstring const& group, wstring const& target) override {
         request("/proxies/" + escape(group),"PUT",{{"name",utf8(target)}});
@@ -255,6 +283,14 @@ void Core::start(fs::path const& binary, fs::path const& dir, string_view source
     base = "http://127.0.0.1:" + std::to_string(port);
     secret = utf8(random_id());
     auto config = compile(source, settings);
+    this->binary = binary;
+    this->dir = dir;
+    cancellation = cancel;
+    launch(config);
+    accept(std::move(config));
+}
+
+void Core::launch(string const& config, int descriptor) {
     Fd input(checked(memfd_create("clashy", MFD_CLOEXEC)));
     if (write(input.value, config.data(), config.size()) != static_cast<ssize_t>(config.size()))
         throw runtime_error("Could not prepare the core configuration.");
@@ -270,10 +306,11 @@ void Core::start(fs::path const& binary, fs::path const& dir, string_view source
         env = g_environ_unsetenv(env,key);
     auto parent = getpid();
     Error error;
-    g_spawn_async_with_fds(dir.c_str(), const_cast<char**>(args), env, G_SPAWN_DO_NOT_REAP_CHILD,
+    g_spawn_async_with_pipes_and_fds(dir.c_str(), args, env, G_SPAWN_DO_NOT_REAP_CHILD,
         [](gpointer data) {
             if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != *static_cast<pid_t*>(data)) _exit(1);
-        }, &parent, &child, input.value, writer.value, writer.value, error);
+        }, &parent, input.value, writer.value, writer.value, &descriptor, &tun_fd, descriptor >= 0 ? 1 : 0,
+        &child, nullptr, nullptr, nullptr, error);
     g_strfreev(env);
     error.check();
     writer.reset();
@@ -283,17 +320,16 @@ void Core::start(fs::path const& binary, fs::path const& dir, string_view source
     });
     auto deadline = std::chrono::steady_clock::now() + 45s;
     pollfd fd{pid_fd.value, POLLIN, 0};
-    while (std::chrono::steady_clock::now() < deadline && !cancel.stop_requested()) {
+    while (std::chrono::steady_clock::now() < deadline && !cancellation.stop_requested()) {
         if (poll(&fd,1,80) > 0) throw runtime_error("Clash exited during startup. Check Logs for details.");
         if (!owns_listener(port,L"127.0.0.1")) continue;
         get("/version");
-        accept(std::move(config));
         return;
     }
     throw runtime_error("The Clash controller did not become ready.");
 }
 
-void Core::stop() noexcept {
+void Core::terminate() noexcept {
     if (!child) return;
     kill(child, SIGTERM);
     pollfd fd{pid_fd.value,POLLIN,0};
@@ -302,9 +338,91 @@ void Core::stop() noexcept {
     child = 0;
     pid_fd.reset();
     reader = {};
+}
+
+void Core::stop_tunnel() noexcept {
+    try { tunnel.stop(); }
+    catch (...) {
+        auto message = L"Could not finish TUN cleanup. Retry TUN to repair network rules. " + error_text();
+        record(message);
+        post([text=utf8(message)] { notify("Clashy",text); });
+    }
+}
+
+void Core::stop() noexcept {
+    terminate();
+    stop_tunnel();
+    active_tun = replacing_tun = pending_reload = false;
+    binary.clear();
+    dir.clear();
     secret.clear();
     accepted.clear();
     port = 0;
+}
+
+void Core::verify_tun() {
+    auto deadline = std::chrono::steady_clock::now() + 5s;
+    do {
+        if (!tunnel.healthy()) throw runtime_error("The TUN session was lost.");
+        auto tun = get("/configs").at("tun");
+        if (tun.value("enable",false) && tun.value("file-descriptor",0) == tun_fd) {
+            // A core may report the requested options even if startup failed.
+            // Check that the process still holds our attached TUN descriptor.
+            auto info = fs::path("/proc") / std::to_string(child) / "fdinfo" / std::to_string(tun_fd);
+            std::ifstream fields(info);
+            string line;
+            while (std::getline(fields,line)) if (line.starts_with("iff:\tclashy")) return;
+            break;
+        }
+        std::this_thread::sleep_for(80ms);
+    } while (!cancellation.stop_requested() && std::chrono::steady_clock::now() < deadline);
+    throw runtime_error("The core did not attach the tunnel. Check its TUN support and logs.");
+}
+
+void Core::attach(string_view yaml) {
+    auto current = get("/configs");
+    if (!current.contains("tun")) throw runtime_error("The selected core does not expose TUN support.");
+    dns_mode = current.at("tun").value("dns-mode","");
+    Fd descriptor(tunnel.prepare(current.at("tun")));
+    auto config = setting_tun(yaml,true,tun_fd,true);
+    terminate();
+    launch(config,descriptor.value);
+    verify_tun();
+    tunnel.commit();
+}
+
+void Core::replace_tun(string_view yaml) {
+    // Ask mihomo to resolve its own effective addresses and defaults with
+    // TUN off. A fresh descriptor can only be inherited at process launch.
+    replacing_tun = true;
+    terminate();
+    tunnel.stop();
+    launch(string(yaml));
+    attach(yaml);
+}
+
+void Core::set_tun(bool enabled, std::stop_token token) {
+    cancellation = token;
+    if (enabled) {
+        active_tun = true;
+        attach(accepted);
+        return;
+    }
+
+    // A failed rollback can leave an otherwise responsive controller serving
+    // an unaccepted profile. Disabling the listener alone cannot restore it.
+    bool restart = !child || exited() || pending_reload;
+    if (!restart && active_tun && tunnel.signal_fd() >= 0) {
+        try {
+            request("/configs","PATCH",{{"tun",{{"enable",false},{"file-descriptor",0},{"dns-mode",dns_mode}}}});
+            auto tun = get("/configs").at("tun");
+            restart = tun.at("enable").get<bool>() || tun.value("dns-mode","") != dns_mode;
+        } catch (...) { restart = true; }
+    }
+    active_tun = replacing_tun = pending_reload = false;
+    if (restart) terminate();
+    stop_tunnel();
+    if (restart) launch(accepted);
 }
 
 CoreStatus Core::status(ConfigOptions const& options) {
@@ -448,8 +566,8 @@ public:
     }
     bool exited() override { return core.exited(); }
     std::optional<Launch> wait(std::chrono::milliseconds delay) override {
-        pollfd fds[]{{wake.value,POLLIN,0},{core.pid_fd.value,POLLIN,0}};
-        if (poll(fds,2,static_cast<int>(delay.count())) < 0 && errno!=EINTR) checked(-1);
+        pollfd fds[]{{wake.value,POLLIN,0},{core.pid_fd.value,POLLIN,0},{core.tun_signal(),POLLIN,0}};
+        if (poll(fds,std::size(fds),static_cast<int>(delay.count())) < 0 && errno!=EINTR) checked(-1);
         if (fds[0].revents) {
             eventfd_t value{};
             while (eventfd_read(wake.value,&value) < 0 && errno == EINTR) {}

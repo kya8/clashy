@@ -15,13 +15,6 @@ void on(gpointer emitter, const char* name, F fn) {
         [](gpointer p, GClosure*) { delete static_cast<F*>(p); }, G_CONNECT_DEFAULT);
 }
 
-template<class F> void post(F fn) {
-    g_idle_add_full(G_PRIORITY_DEFAULT, [](gpointer p) -> gboolean {
-        (*static_cast<F*>(p))();
-        return G_SOURCE_REMOVE;
-    }, new F(std::move(fn)), [](gpointer p) { delete static_cast<F*>(p); });
-}
-
 inline GtkWidget* style(GtkWidget* w, const char* name) {
     gtk_widget_add_css_class(w, name);
     return w;

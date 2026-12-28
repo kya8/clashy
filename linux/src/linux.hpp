@@ -2,6 +2,7 @@
 #include <clashy/desktop/platform.hpp>
 #include <gio/gio.h>
 #include <stdexcept>
+#include <utility>
 
 namespace clashy {
 using std::string;
@@ -14,6 +15,13 @@ template<class T> struct Unref {
 };
 template<class T> using Ref = std::unique_ptr<T, Unref<T>>;
 template<class T> Ref<T> retain(T* value) { return Ref<T>(static_cast<T*>(g_object_ref(value))); }
+
+template<class F> void post(F fn) {
+    g_idle_add_full(G_PRIORITY_DEFAULT, [](gpointer p) -> gboolean {
+        (*static_cast<F*>(p))();
+        return G_SOURCE_REMOVE;
+    }, new F(std::move(fn)), [](gpointer p) { delete static_cast<F*>(p); });
+}
 
 struct Error {
     GError* value{};

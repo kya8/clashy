@@ -33,6 +33,8 @@ Settings read_settings(fs::path const&);
 void write_settings(fs::path const&, Settings const&);
 std::string fetch(wstring const& source, bool directly);
 wstring bypass_patterns(wstring const& text);
+void manage_tun_helper(bool install);
+bool tun_helper_installed();
 
 class SystemProxy {
 public:
@@ -55,10 +57,14 @@ struct CoreBackend {
     virtual void start(fs::path const&, fs::path const&, std::string_view,
                        Settings const&, std::stop_token) = 0;
     virtual void stop() noexcept = 0;
+    // Use the last accepted configuration even when the child has exited.
+    virtual void set_tun(bool enabled, std::stop_token) = 0;
+    // Inspect the current session's local disconnect signal without polling the core.
+    virtual bool tun_healthy() const = 0;
     virtual std::string compile(std::string_view, Settings const&) const = 0;
-    virtual void reload(std::string_view) = 0;
+    virtual void reload(std::string_view, std::stop_token) = 0;
     virtual void accept(std::string) = 0;
-    virtual void restore(int previous_mode) = 0;
+    virtual void restore(int previous_mode, std::stop_token) = 0;
     virtual void mode(int index) = 0;
     virtual void select(wstring const& group, wstring const& target) = 0;
     virtual void close(wstring const& id) = 0;
