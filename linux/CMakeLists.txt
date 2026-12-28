@@ -17,8 +17,13 @@ add_custom_command(OUTPUT resources.c
         --dependency-file resources.d --target resources.c --generate-source
     DEPENDS "${data}/resources.xml" DEPFILE resources.d VERBATIM)
 
-add_executable(clashy resources.c src/main.cpp src/window.cpp src/views.cpp src/editors.cpp
-    src/live.cpp src/tray.cpp src/storage.cpp src/core.cpp src/proxy.cpp)
+add_custom_command(OUTPUT tun_hash.hpp clashy-tun TunNotices.txt
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/packaging/helper.sh" "${CMAKE_CURRENT_BINARY_DIR}"
+    DEPENDS helper/go.mod helper/go.sum helper/main.go helper/network.go
+        packaging/helper.sh "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/mihomo-notices.py" VERBATIM)
+add_executable(clashy resources.c tun_hash.hpp src/main.cpp src/window.cpp src/views.cpp src/editors.cpp
+    src/live.cpp src/tray.cpp src/storage.cpp src/core.cpp src/proxy.cpp src/tun.cpp)
+target_include_directories(clashy PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(clashy PRIVATE clashy_desktop Threads::Threads
     PkgConfig::DESKTOP nlohmann_json::nlohmann_json)
 target_compile_options(clashy PRIVATE -Wall -Wextra)
@@ -26,6 +31,8 @@ set(CLASHY_REVISION "Development build" CACHE STRING "Clashy version and commit 
 target_compile_definitions(clashy PRIVATE CLASHY_REVISION="${CLASHY_REVISION}"
     CLASHY_BUILD="Linux · ${CMAKE_SYSTEM_PROCESSOR} · $<CONFIG>")
 install(TARGETS clashy RUNTIME DESTINATION bin)
+install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/clashy-tun" DESTINATION bin)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/TunNotices.txt" DESTINATION share/licenses)
 install(PROGRAMS packaging/clashy.sh DESTINATION . RENAME clashy)
 install(PROGRAMS packaging/integrate.sh DESTINATION .)
 install(FILES "${assets}/AppIcon.appiconset/AppIcon-512.png" DESTINATION share RENAME clashy.png)

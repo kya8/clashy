@@ -12,7 +12,8 @@ libraries.update(str(pathlib.Path(path).resolve()) for path in list(libraries))
 target = subprocess.check_output(["uname", "-m"], text=True).strip()
 glibc = re.compile(r"(?:ld-linux-.*|lib(?:c|m|dl|pthread|resolv|rt))\.so\.\d+$")
 version = (0,)
-for binary in [executable, root / "core/mihomo", *(root / "lib").rglob("*.so*")]:
+helper = root / "bin/clashy-tun"
+for binary in [executable, helper, root / "core/mihomo", *(root / "lib").rglob("*.so*")]:
     info = subprocess.check_output(["readelf", "-hVd", binary], text=True)
     machine = "AArch64" if target == "aarch64" else "X86-64"
     if machine not in info:
@@ -22,6 +23,8 @@ for binary in [executable, root / "core/mihomo", *(root / "lib").rglob("*.so*")]
         if version > (2, 35):
             sys.exit(f"{binary} requires GLIBC_{symbol}")
     for soname in re.findall(r"\(NEEDED\).*?\[(.*?)\]", info):
+        if binary == helper:
+            sys.exit(f"Privileged helper must be standalone, found dependency {soname}")
         if not glibc.fullmatch(soname) and not (root / "lib" / soname).is_file():
             sys.exit(f"{binary} needs {soname}")
 print(f"{target} maximum required glibc {'.'.join(map(str,version))}")

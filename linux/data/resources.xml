@@ -2,6 +2,7 @@
 <gresources>
   <gresource prefix="/io/github/kya8/Clashy">
     <file>tray.xml</file>
+    <file>tun-install.sh</file>
     <file>window.ui</file>
     <file>style.css</file>
     <file alias="icons/128x128/apps/io.github.kya8.Clashy.png">AppIcon.appiconset/AppIcon-128.png</file>
