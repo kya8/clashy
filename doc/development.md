@@ -54,6 +54,10 @@ Install Go and Python 3, then run
 `git submodule update --init -- third_party/mihomo`. Choose a new output
 directory and keep the license and notices alongside the executable.
 
+The Windows and Linux builds patch sing-tun. Before updating Mihomo,
+review the [TUN implementation guide](tun-implementation.md) for the
+driver and helper requirements.
+
 On macOS, the full build produces ZIPs with and without the core.
 
 ```sh

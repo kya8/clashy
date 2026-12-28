@@ -50,7 +50,8 @@ its state across subscription changes and refreshes. A subscription's
 TUN requires a privileged helper to manage the interface and routes.
 Only the helper needs administrator privileges. Clashy and the core run
 under your account. Turn TUN off before updating or removing the helper.
-You can use System Proxy without it.
+You can use System Proxy without it. See [How Clashy implements TUN][impl]
+for details on what each helper does.
 
 On Windows and Linux, install, update or remove the helper in
 **Settings → TUN**. On macOS, click **Open System Proxy Settings** in
@@ -167,5 +168,6 @@ retry. The startup preference stays unchanged.
 - **Process rules miss on macOS 27.** [Mihomo issue #3355][process]
   affects process lookup and can also occur with TUN off.
 
+[impl]: tun-implementation.md
 [tun]: https://wiki.metacubex.one/en/config/inbound/tun/
 [process]: https://github.com/MetaCubeX/mihomo/issues/3355
