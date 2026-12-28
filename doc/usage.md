@@ -109,7 +109,10 @@ Clashy uses mixed port `7890`.
 
 If you restrict LAN access while using the system proxy, include the
 listener’s loopback address (`127.0.0.1/32` or `::1/128`). Clashy manages
-the local controller and disables TUN.
+the local controller.
+
+To route traffic from apps that ignore the system proxy, see
+[TUN mode](tun.md). You can use TUN and System Proxy independently.
 
 ## Background operation
 
