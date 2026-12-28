@@ -2,7 +2,6 @@
 package tun
 
 import (
-	"bufio"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -13,19 +12,17 @@ import (
 	"net/netip"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/metacubex/gvisor/pkg/tcpip/stack"
 	"github.com/tailscale/go-winio"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
 const ServiceName = "ClashyTun"
-const ControlPipe = `\\.\pipe\Clashy.Tun.1`
+const ControlPipe = `\\.\pipe\Clashy.Tun.2`
 
-func PacketName(pid uint32) string {
+func SessionName(pid uint32) string {
 	return fmt.Sprintf("%s.%d", ControlPipe, pid)
 }
 
@@ -96,10 +93,10 @@ func checkServer(c net.Conn) error {
 	return nil
 }
 
-func openPacketPipe(o Options) (WinTun, error) {
+func openSharedTun(o Options) (WinTun, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := winio.DialPipeAccess(ctx, PacketName(windows.GetCurrentProcessId()), 0x12019b)
+	c, err := winio.DialPipeAccess(ctx, SessionName(windows.GetCurrentProcessId()), 0x12019b)
 	if err != nil {
 		return nil, err
 	}
@@ -131,35 +128,52 @@ func openPacketPipe(o Options) (WinTun, error) {
 	if _, err = c.Write(request); err != nil {
 		return nil, err
 	}
-	var ready [1]byte
-	if _, err = io.ReadFull(c, ready[:]); err != nil {
-		return nil, err
+	var handles ringHandles
+	for i := range handles {
+		if i == section {
+			if _, err := c.Write([]byte{1}); err != nil {
+				handles.close()
+				return nil, err
+			}
+		}
+		var value uint64
+		if err := binary.Read(c, binary.LittleEndian, &value); err != nil {
+			handles.close()
+			return nil, err
+		}
+		if value == 0 {
+			handles.close()
+			return nil, errors.New("helper could not prepare Wintun shared memory")
+		}
+		handles[i] = windows.Handle(value)
 	}
-	if ready[0] != 1 {
-		return nil, errors.New("helper rejected tunnel settings")
+	view, err := handles.mapView()
+	if err != nil {
+		handles.close()
+		return nil, err
 	}
 	c.SetDeadline(time.Time{})
 	connected = true
-	return newPacketPipe(c, o.MTU), nil
+	return newSharedTun(c, handles, view, o.MTU), nil
 }
 
-// AcceptPacketPipe prepares only a new Wintun adapter. The controller must
-// verify the running listener before the service calls NativeTun.Commit.
-func AcceptPacketPipe(c net.Conn) (*NativeTun, *packetPipe, error) {
+// PrepareSharedTun creates an adapter for the authenticated child. The service
+// commits routes only after Clashy has verified the core's listener.
+func PrepareSharedTun(c net.Conn, child windows.Handle) (*NativeTun, error) {
 	var length uint16
 	if err := binary.Read(c, binary.LittleEndian, &length); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	data := make([]byte, int(length))
 	if _, err := io.ReadFull(c, data); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var s adapterSettings
 	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := s.validate(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	o := Options{
 		Name: s.Name, MTU: s.MTU, Inet4Address: s.IPv4, Inet6Address: s.IPv6,
@@ -169,99 +183,18 @@ func AcceptPacketPipe(c net.Conn) (*NativeTun, *packetPipe, error) {
 	}
 	routes, err := o.BuildAutoRouteRanges(false)
 	if err != nil || len(routes) > 4096 {
-		return nil, nil, os.ErrInvalid
+		return nil, os.ErrInvalid
 	}
 	if _, err := net.InterfaceByName(o.Name); err == nil {
-		return nil, nil, os.ErrExist
+		return nil, os.ErrExist
 	}
 	t, err := newAdapter(o, true)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if _, err = c.Write([]byte{1}); err != nil {
+	if err = t.shared.share(c, child); err != nil {
 		t.Close()
-		return nil, nil, err
+		return nil, err
 	}
-	return t, newPacketPipe(c, s.MTU), nil
-}
-
-// Each packet is one 16-bit little-endian length and that many raw IP bytes.
-// A single write per packet prevents framing races between parallel writers.
-type packetPipe struct {
-	net.Conn
-	reader   *bufio.Reader
-	mtuBytes uint32
-	tx       sync.Mutex
-	send     [65537]byte
-}
-
-func newPacketPipe(c net.Conn, mtu uint32) *packetPipe {
-	return &packetPipe{Conn: c, reader: bufio.NewReaderSize(c, 65537), mtuBytes: mtu}
-}
-
-func (p *packetPipe) mtu() uint32 { return p.mtuBytes }
-func (p *packetPipe) NewEndpoint() (stack.LinkEndpoint, stack.NICOptions, error) {
-	return &WintunEndpoint{tun: p}, stack.NICOptions{}, nil
-}
-func (p *packetPipe) WritePacket(pkt *stack.PacketBuffer) (int, error) {
-	return p.write(pkt.AsSlices())
-}
-func (p *packetPipe) Write(b []byte) (int, error) { return p.write([][]byte{b}) }
-func (p *packetPipe) write(parts [][]byte) (int, error) {
-	p.tx.Lock()
-	defer p.tx.Unlock()
-	n := 2
-	for _, b := range parts {
-		if len(b) > len(p.send)-n {
-			return 0, os.ErrInvalid
-		}
-		n += copy(p.send[n:], b)
-	}
-	if n <= 2 {
-		return 0, os.ErrInvalid
-	}
-	binary.LittleEndian.PutUint16(p.send[:2], uint16(n-2))
-	if _, err := p.Conn.Write(p.send[:n]); err != nil {
-		p.Close()
-		return 0, err
-	}
-	return n - 2, nil
-}
-func (p *packetPipe) Read(b []byte) (int, error) {
-	var header [2]byte
-	if _, err := io.ReadFull(p.reader, header[:]); err != nil {
-		p.Close()
-		return 0, err
-	}
-	n := int(binary.LittleEndian.Uint16(header[:]))
-	if n == 0 || n > len(b) {
-		p.Close()
-		return 0, os.ErrInvalid
-	}
-	if _, err := io.ReadFull(p.reader, b[:n]); err != nil {
-		p.Close()
-		return 0, err
-	}
-	return n, nil
-}
-
-var packetBuffers = sync.Pool{New: func() any { return new([65535]byte) }}
-
-func (p *packetPipe) ReadPacket() ([]byte, func(), error) {
-	buf := packetBuffers.Get().(*[65535]byte)
-	n, err := p.Read(buf[:])
-	if err != nil {
-		packetBuffers.Put(buf)
-		return nil, nil, err
-	}
-	return buf[:n], func() { packetBuffers.Put(buf) }, nil
-}
-func (p *packetPipe) ReadFunc(block func([]byte)) error {
-	data, release, err := p.ReadPacket()
-	if err != nil {
-		return err
-	}
-	block(data)
-	release()
-	return nil
+	return t, nil
 }

@@ -60,7 +60,7 @@ uninstalling Clashy or deleting a portable copy.
 - **macOS** requires a signed Clashy build that includes the helper.
   Move the app to **Applications**.
 - **Windows** requires the bundled core or another core that supports
-  Clashy TUN protocol 1. Stock Mihomo works for ordinary proxy use only.
+  Clashy TUN protocol 2. Stock Mihomo works for ordinary proxy use only.
   If you move a portable copy of Clashy, choose **Update Helper** from
   its new location.
 - **Linux** needs `/dev/net/tun`, the system D-Bus and, for installation,

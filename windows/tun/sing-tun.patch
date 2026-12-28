@@ -1,11 +1,19 @@
 --- a/tun_windows.go
 +++ b/tun_windows.go
-@@ -40,12 +40,19 @@
+@@ -31,6 +31,7 @@
+ 	adapter     *wintun.Adapter
+ 	options     Options
+ 	session     wintun.Session
++	shared      *ringRegistration
+ 	readWait    windows.Handle
+ 	rate        rateJuggler
+ 	running     sync.WaitGroup
+@@ -40,12 +41,19 @@
  }
  
  func New(options Options) (WinTun, error) {
 +	if os.Getenv("CLASHY_TUN") == "1" {
-+		return openPacketPipe(options)
++		return openSharedTun(options)
 +	}
 +	return newAdapter(options, false)
 +}
@@ -21,26 +29,38 @@
  			return nil, err
  		}
  		createErr := err
-@@ -60,85 +67,34 @@
+@@ -58,87 +66,41 @@
+ 		adapter: adapter,
+ 		options: options,
  	}
- 	session, err := adapter.StartSession(0x800000)
+-	session, err := adapter.StartSession(0x800000)
++	if prepareOnly {
++		nativeTun.shared, err = registerRings(options.Name)
++	} else {
++		nativeTun.session, err = adapter.StartSession(0x800000)
++		if err == nil {
++			nativeTun.readWait = nativeTun.session.ReadWaitEvent()
++		}
++	}
  	if err != nil {
-+		adapter.Close()
+-		return nil, err
+-	}
+-	nativeTun.session = session
+-	nativeTun.readWait = session.ReadWaitEvent()
+-	err = nativeTun.configure()
+-	if err != nil {
+-		session.End()
+ 		adapter.Close()
  		return nil, err
  	}
- 	nativeTun.session = session
- 	nativeTun.readWait = session.ReadWaitEvent()
--	err = nativeTun.configure()
 +	err = nativeTun.prepare()
 +	if err == nil && !prepareOnly {
 +		err = nativeTun.Commit("", false)
 +	}
- 	if err != nil {
--		session.End()
--		adapter.Close()
++	if err != nil {
 +		nativeTun.Close()
- 		return nil, err
- 	}
++		return nil, err
++	}
  	return nativeTun, nil
  }
  
@@ -114,7 +134,7 @@
  		}
  	}
  	if len(t.options.Inet4Address) > 0 {
-@@ -181,7 +137,73 @@
+@@ -181,7 +143,73 @@
  		}
  	}
  
@@ -189,7 +209,7 @@
  		var engine uintptr
  		session := &winsys.FWPM_SESSION0{Flags: winsys.FWPM_SESSION_FLAG_DYNAMIC}
  		err := winsys.FwpmEngineOpen0(nil, winsys.RPC_C_AUTHN_DEFAULT, nil, session, unsafe.Pointer(&engine))
-@@ -204,7 +226,7 @@
+@@ -204,7 +232,7 @@
  			return os.NewSyscallError("FwpmSubLayerAdd0", err)
  		}
  
@@ -198,7 +218,7 @@
  		if err != nil {
  			return err
  		}
-@@ -217,6 +239,45 @@
+@@ -217,6 +245,45 @@
  		permitCondition[0].ConditionValue.Type = winsys.FWP_BYTE_BLOB_TYPE
  		permitCondition[0].ConditionValue.Value = uintptr(unsafe.Pointer(processAppID))
  
@@ -244,6 +264,23 @@
  		permitFilter4 := winsys.FWPM_FILTER0{}
  		permitFilter4.FilterCondition = &permitCondition[0]
  		permitFilter4.NumFilterConditions = 1
+@@ -570,9 +637,13 @@
+ 	var err error
+ 	t.closeOnce.Do(func() {
+ 		t.close.Store(1)
+-		windows.SetEvent(t.readWait)
+-		t.running.Wait()
+-		t.session.End()
++		if t.shared != nil {
++			t.shared.close()
++		} else {
++			windows.SetEvent(t.readWait)
++			t.running.Wait()
++			t.session.End()
++		}
+ 		t.adapter.Close()
+ 		if t.fwpmSession != 0 {
+ 			winsys.FwpmEngineClose0(t.fwpmSession)
 --- a/tun_windows_gvisor.go
 +++ b/tun_windows_gvisor.go
 @@ -23,14 +23,23 @@

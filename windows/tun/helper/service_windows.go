@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"strings"
-	"sync"
 	"time"
 	"unsafe"
 
@@ -24,7 +23,11 @@ type owner struct {
 }
 
 func process(pid uint32) (windows.Handle, owner, error) {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
+	return processWithAccess(pid, 0)
+}
+
+func processWithAccess(pid uint32, access uint32) (windows.Handle, owner, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE|access, false, pid)
 	if err != nil {
 		return 0, owner{}, err
 	}
@@ -72,7 +75,7 @@ func (o owner) authorize(c net.Conn, pid uint32) (windows.Handle, string, error)
 	if id.sid != o.sid || !strings.EqualFold(id.image, o.image) {
 		return 0, "", os.ErrPermission
 	}
-	child, id, err := process(pid)
+	child, id, err := processWithAccess(pid, windows.PROCESS_DUP_HANDLE)
 	if err != nil {
 		return 0, "", err
 	}
@@ -167,7 +170,7 @@ func (o owner) session(parent context.Context, control net.Conn) {
 	}
 	defer windows.CloseHandle(child)
 
-	listener, err := o.listen(tun.PacketName(pid), 512*1024)
+	listener, err := o.listen(tun.SessionName(pid), 4096)
 	if err != nil {
 		return
 	}
@@ -175,7 +178,7 @@ func (o owner) session(parent context.Context, control net.Conn) {
 	if _, err = control.Write([]byte{1}); err != nil {
 		return
 	}
-	// Observe cancellation even if the core never connects to the packet pipe.
+	// Observe cancellation even if the core never connects to the session pipe.
 	commands := make(chan byte, 1)
 	go func() {
 		defer cancel()
@@ -187,26 +190,32 @@ func (o owner) session(parent context.Context, control net.Conn) {
 	}()
 	prepared, abort := context.WithDeadline(ctx, deadline)
 	defer abort()
-	packets, err := accept(prepared, listener)
+	session, err := accept(prepared, listener)
 	if err != nil {
 		return
 	}
-	defer packets.Close()
-	stopPackets := context.AfterFunc(ctx, func() { packets.Close() })
-	defer stopPackets()
+	defer session.Close()
+	stopSession := context.AfterFunc(ctx, func() { session.Close() })
+	defer stopSession()
 	var remote uint32
-	if windows.GetNamedPipeClientProcessId(tun.PipeHandle(packets), &remote) != nil || remote != pid {
+	if windows.GetNamedPipeClientProcessId(tun.PipeHandle(session), &remote) != nil || remote != pid {
 		return
 	}
 	if state, err := windows.WaitForSingleObject(child, 0); err != nil || state != uint32(windows.WAIT_TIMEOUT) {
 		return
 	}
-	packets.SetDeadline(deadline)
-	device, pipe, err := tun.AcceptPacketPipe(packets)
+	session.SetDeadline(deadline)
+	device, err := tun.PrepareSharedTun(session, child)
 	if err != nil {
 		return
 	}
 	defer device.Close()
+	// With the handles delivered, the pipe only tracks core lifetime.
+	go func() {
+		defer cancel()
+		var end [1]byte
+		_, _ = session.Read(end[:])
+	}()
 	var command byte
 	select {
 	case <-ctx.Done():
@@ -223,30 +232,7 @@ func (o owner) session(parent context.Context, control net.Conn) {
 		return
 	}
 	control.SetDeadline(time.Time{})
-	packets.SetDeadline(time.Time{})
+	session.SetDeadline(time.Time{})
 
-	// A disconnect on either channel or Wintun ends the entire session.
-	// Close the packet pipe before Wintun to release any blocked writer.
-	var workers sync.WaitGroup
-	workers.Add(2)
-	pump := func(dst io.Writer, src io.Reader) {
-		defer workers.Done()
-		defer cancel()
-		buf := make([]byte, 65535)
-		for {
-			n, err := src.Read(buf)
-			if err != nil || n == 0 {
-				return
-			}
-			if _, err = dst.Write(buf[:n]); err != nil {
-				return
-			}
-		}
-	}
-	go pump(pipe, device)
-	go pump(device, pipe)
 	<-ctx.Done()
-	packets.Close()
-	device.Close()
-	workers.Wait()
 }

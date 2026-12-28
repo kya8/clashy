@@ -240,7 +240,7 @@ struct Core::TunSession {
             if (status.dwCurrentState == SERVICE_STOPPED) break;
             if (status.dwCurrentState == SERVICE_RUNNING) {
                 constexpr DWORD access = (FILE_GENERIC_READ | FILE_GENERIC_WRITE) & ~FILE_CREATE_PIPE_INSTANCE;
-                auto file = CreateFileW(LR"(\\.\pipe\Clashy.Tun.1)", access,
+                auto file = CreateFileW(LR"(\\.\pipe\Clashy.Tun.2)", access,
                                         0, nullptr, OPEN_EXISTING,
                                         FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
                 if (file != INVALID_HANDLE_VALUE) {
@@ -319,8 +319,8 @@ bool Core::tun_enabled() {
 }
 
 void Core::enable_tun(std::stop_token cancellation) {
-    if (get(L"/version").GetNamedNumber(L"clashy-tun", 0) != 1)
-        throw runtime_error("This core lacks Clashy TUN protocol 1. Choose the bundled or another compatible core.");
+    if (get(L"/version").GetNamedNumber(L"clashy-tun", 0) != 2)
+        throw runtime_error("This core lacks Clashy TUN protocol 2. Choose the bundled or another compatible core.");
     if (tun_enabled()) throw runtime_error("Clash already has an unmanaged TUN listener.");
     tunnel = std::make_unique<TunSession>(GetProcessId(child.get()), cancellation);
     request(L"/configs", L"PATCH", R"({"tun":{"enable":true}})", 15000);
