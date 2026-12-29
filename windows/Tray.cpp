@@ -6,9 +6,36 @@ using std::max;
 using std::min;
 #include <gdiplus.h>
 
-static void draw_badge(Gdiplus::Graphics& g, bool running, bool proxy) {
+static void draw_tun_badge(Gdiplus::Graphics& g, bool proxy) {
     using namespace Gdiplus;
-    int diameter = proxy ? 9 : 7;
+    auto saved = g.Save();
+    g.TranslateTransform(9.0f, proxy ? 0.0f : 9.0f);
+    GraphicsPath tile;
+    tile.AddArc(0, 0, 4, 4, 180, 90);
+    tile.AddArc(3, 0, 4, 4, 270, 90);
+    tile.AddArc(3, 3, 4, 4, 0, 90);
+    tile.AddArc(0, 3, 4, 4, 90, 90);
+    tile.CloseFigure();
+    Pen clear(Color(0, 0, 0, 0), 2);
+    g.SetCompositingMode(CompositingModeSourceCopy);
+    g.DrawPath(&clear, &tile);
+    g.SetCompositingMode(CompositingModeSourceOver);
+    SolidBrush purple(Color(125, 84, 215));
+    g.FillPath(&purple, &tile);
+    Pen white(Color(255, 255, 255), 1.5f);
+    white.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    g.DrawLine(&white, 1.75f, 2.0f, 5.25f, 2.0f);
+    g.DrawLine(&white, 3.5f, 2.0f, 3.5f, 5.25f);
+    g.Restore(saved);
+}
+
+static void draw_badge(Gdiplus::Graphics& g, bool running, bool proxy, bool tun) {
+    using namespace Gdiplus;
+    if (tun) {
+        draw_tun_badge(g, proxy);
+        if (!proxy) return;
+    }
+    int diameter = !proxy ? 7 : tun ? 8 : 9;
     int offset = 16 - diameter;
     // Let the taskbar show through the gap around the badge in either theme.
     SolidBrush clear(Color(0, 0, 0, 0));
@@ -23,7 +50,9 @@ static void draw_badge(Gdiplus::Graphics& g, bool running, bool proxy) {
     SolidBrush white(Color(255, 255, 255));
     Pen stroke(&white, 1.35f);
     if (running) {
-        PointF const points[]{{9.25f, 11.25f}, {11.0f, 13.0f}, {13.75f, 10.25f}};
+        float center = 16 - diameter / 2.0f;
+        PointF const points[]{{center - 2.25f, center - 0.25f}, {center - 0.5f, center + 1.5f},
+                              {center + 2.25f, center - 1.25f}};
         g.DrawLines(&stroke, points, 3);
     } else {
         stroke.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
@@ -54,7 +83,7 @@ void Tray::change_icon(HWND window, IconKey key) {
             app_icon = icon;
         }
     }
-    // Supersample the cutout and check mark together, even at the smallest tray size.
+    // Supersample the artwork and badges together, even at the smallest tray size.
     int size = key.size * 2;
     Bitmap canvas(size, size, PixelFormat32bppARGB);
     {
@@ -64,9 +93,10 @@ void Tray::change_icon(HWND window, IconKey key) {
         g.SetPixelOffsetMode(PixelOffsetModeHalf);
         float scale = size / 16.0f;
         g.ScaleTransform(scale, scale);
-        // Use the artwork's transparent padding to make room for the badge.
-        g.DrawImage(&source, -1, -1, 17, 17);
-        draw_badge(g, key.running, key.proxy);
+        // Keep the face visible to the left of the stacked badges.
+        if (key.tun && key.proxy) g.DrawImage(&source, -1, 1, 14, 14);
+        else g.DrawImage(&source, -1, -1, 17, 17);
+        draw_badge(g, key.running, key.proxy, key.tun);
     }
     Bitmap image(key.size, key.size, PixelFormat32bppARGB);
     {

@@ -31,7 +31,7 @@ public:
         auto const& preferences = state.settings.preferences;
         bool running = state.running, enabled = state.proxy;
         int size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
-        IconKey key{preferences.icon, size, running, enabled};
+        IconKey key{preferences.icon, size, running, enabled, state.tun_active()};
         if (key != last_key) change_icon(window, key);
         if (!preferences.show_tray) return remove();
         data.hWnd = window;
@@ -156,7 +156,7 @@ private:
     bool added = false;
     struct IconKey {
         int index = -1, size{};
-        bool running{}, proxy{};
+        bool running{}, proxy{}, tun{};
         bool operator==(IconKey const&) const = default;
     };
     IconKey last_key;

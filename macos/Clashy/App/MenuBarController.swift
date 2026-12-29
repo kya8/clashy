@@ -20,7 +20,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let states = Observations { [model] in
             (model.settings.show_menu_bar, model.settings.icon, model.phase, model.system_proxy_on, model.tun_phase)
         }
-        for await (visible, icon, phase, proxy, _) in states {
+        for await (visible, icon, phase, proxy, tun) in states {
             guard visible else {
                 visibility = nil
                 if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -29,7 +29,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             }
             if item == nil { install_item() }
             guard let button = item?.button else { continue }
-            button.image = StatusMenuIcon.image(icon, running: phase == .running, proxy: proxy)
+            button.image = StatusMenuIcon.image(icon, running: phase == .running, proxy: proxy, tun: tun == .on)
             button.setAccessibilityLabel("Clashy, \(model.menu_status)")
             button.toolTip = model.menu_status
         }

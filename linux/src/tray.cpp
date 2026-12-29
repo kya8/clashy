@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include <cmath>
 
 namespace clashy {
 void notify(string const& title, string const& message) {
@@ -17,6 +18,33 @@ constexpr auto item_name = "org.kde.StatusNotifierItem";
 constexpr auto menu_name = "com.canonical.dbusmenu";
 constexpr auto item_path = "/StatusNotifierItem";
 constexpr auto menu_path = "/Menu";
+
+using Pixmap = std::array<guchar,32*32*4>;
+
+// StatusNotifier has one overlay slot. Leave it for the proxy emblem and
+// draw the T directly into the 32px ARGB icon, above the emblem if present.
+void draw_tun_badge(Pixmap& bytes, bool proxy) {
+    int top = proxy ? 0 : 16;
+    int center_y = proxy ? 7 : 25;
+    for (int y=top; y<top+16; ++y) {
+        for (int x=16; x<32; ++x) {
+            auto pixel = bytes.data() + 4*(y*32+x);
+            // Rounded 14px tile with a 2px transparent gutter.
+            float dx = std::abs(x + 0.5f - 25);
+            float dy = y + 0.5f - center_y;
+            float radius = std::hypot(std::max(0.f, dx - 3), std::max(0.f, std::abs(dy) - 3));
+            if (radius >= 4.5f) {
+                pixel[0] = static_cast<guchar>(pixel[0] * std::clamp(radius - 5.5f, 0.f, 1.f));
+                continue;
+            }
+            bool bar = dx < 5 && dy > -5 && dy < -2;
+            bool stem = dx < 2 && dy >= -2 && dy < 5;
+            constexpr std::array<guchar,3> white{255,255,255}, purple{125,84,215};
+            pixel[0] = static_cast<guchar>(255 * std::min(1.f, 4.5f - radius));
+            std::ranges::copy(bar || stem ? white : purple, pixel+1);
+        }
+    }
+}
 
 struct Item {
     string title;
@@ -169,20 +197,24 @@ class Indicator final : public Tray {
 
     GVariant* icon() const {
         auto file = icon_resource(app.state.settings.preferences.icon);
-        Ref<GdkPixbuf> image(gdk_pixbuf_new_from_resource_at_scale(file.c_str(),32,32,false,nullptr));
+        bool tun = app.state.tun_active();
+        int size = tun ? 28 : 32;
+        int top = tun && app.state.proxy ? 2 : 0;
+        Ref<GdkPixbuf> image(gdk_pixbuf_new_from_resource_at_scale(file.c_str(),size,size,false,nullptr));
         GVariantBuilder images;
         g_variant_builder_init(&images,G_VARIANT_TYPE("a(iiay)"));
         if (image) {
-            std::array<guchar,32*32*4> bytes{};
-            for (int y=0; y<32; ++y) {
+            Pixmap bytes{};
+            for (int y=0; y<size; ++y) {
                 auto src = gdk_pixbuf_read_pixels(image.get()) + y*gdk_pixbuf_get_rowstride(image.get());
-                for (int x=0; x<32; ++x) {
+                for (int x=0; x<size; ++x) {
                     auto p = src + x*gdk_pixbuf_get_n_channels(image.get());
-                    auto dest = bytes.data() + 4*(y*32+x);
+                    auto dest = bytes.data() + 4*((y+top)*32+x);
                     dest[0] = gdk_pixbuf_get_has_alpha(image.get()) ? p[3] : 255;
                     std::copy_n(p,3,dest+1);
                 }
             }
+            if (tun) draw_tun_badge(bytes,app.state.proxy);
             g_variant_builder_add(&images,"(ii@ay)",32,32,
                 g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,bytes.data(),bytes.size(),1));
         }

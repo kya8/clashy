@@ -1,9 +1,7 @@
 import AppKit
 
 enum StatusMenuIcon {
-    private static let badge = CGPoint(x: 18.25, y: 12)
-
-    static func image(_ icon: AppIcon, running: Bool, proxy: Bool) -> NSImage {
+    static func image(_ icon: AppIcon, running: Bool, proxy: Bool, tun: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: 24, height: 18), flipped: true) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             // Keep the cutouts transparent so the menu bar can tint the whole mark.
@@ -14,26 +12,41 @@ enum StatusMenuIcon {
             context.setLineCap(.round)
             context.setLineJoin(.round)
 
-            switch icon {
-            case .scout: draw_scout(context, awake: running || proxy, proxy: proxy)
-            case .summit: draw_summit(context, running: running, proxy: proxy)
-            case .crest: draw_crest(context, running: running, proxy: proxy)
-            case .tidepool: draw_tidepool(context, running: running, proxy: proxy)
+            let tunnel = running && tun
+            let compact = proxy || tunnel
+            let stacked = proxy && tunnel
+            context.saveGState()
+            if stacked {
+                // Fit both marks to the right without widening the menu item.
+                context.translateBy(x: 0, y: 1.8)
+                context.scaleBy(x: 0.9, y: 0.9)
             }
-            if proxy { draw_badge(context, running: running) }
+            switch icon {
+            case .scout: draw_scout(context, awake: running || proxy, compact: compact)
+            case .summit: draw_summit(context, running: running, compact: compact)
+            case .crest: draw_crest(context, running: running, compact: compact)
+            case .tidepool: draw_tidepool(context, running: running, compact: compact)
+            }
+            context.restoreGState()
+
+            if stacked {
+                draw_badge(context, .tun, at: CGPoint(x: 20, y: 4.25), scale: 0.75)
+                draw_badge(context, .proxy, at: CGPoint(x: 20, y: 13.5), scale: 0.75)
+            } else if compact {
+                let badge: Badge = tunnel ? .tun : running ? .proxy : .warning
+                draw_badge(context, badge, at: CGPoint(x: 18.25, y: 12))
+            }
             return true
         }
         image.isTemplate = true
         return image
     }
 
-    private static func draw_summit(_ context: CGContext, running: Bool, proxy: Bool) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.dot(CGPoint(x: proxy ? 14.5 : 18.25, y: proxy ? 2.65 : 3.3),
-                    radius: proxy ? 1.95 : 2.2)
-        if proxy { context.scaleBy(x: 0.74, y: 0.89) }
-        context.setLineWidth(proxy ? 2.1 : 1.85)
+    private static func draw_summit(_ context: CGContext, running: Bool, compact: Bool) {
+        context.dot(CGPoint(x: compact ? 14.5 : 18.25, y: compact ? 2.65 : 3.3),
+                    radius: compact ? 1.95 : 2.2)
+        if compact { context.scaleBy(x: 0.74, y: 0.89) }
+        context.setLineWidth(compact ? 2.1 : 1.85)
         let mode: CGPathDrawingMode = running ? .fillStroke : .stroke
         let foot = CGPoint(x: 2.25, y: 13.6)
         let ridge = CGPoint(x: 6.9, y: 15.25)
@@ -43,8 +56,8 @@ enum StatusMenuIcon {
         context.addQuadCurve(to: CGPoint(x: 10.65, y: 3.75), control: CGPoint(x: 9.5, y: 1.9))
         if running {
             // Leave a diagonal gap between the two filled peaks.
-            context.addLine(to: CGPoint(x: 12.15, y: proxy ? 5.75 : 6.1))
-            context.addLine(to: CGPoint(x: 2.7, y: proxy ? 14.2 : 14.7))
+            context.addLine(to: CGPoint(x: 12.15, y: compact ? 5.75 : 6.1))
+            context.addLine(to: CGPoint(x: 2.7, y: compact ? 14.2 : 14.7))
             context.addQuadCurve(to: foot, control: CGPoint(x: 1.35, y: 15.7))
         } else {
             context.addLine(to: CGPoint(x: 14, y: 9))
@@ -64,10 +77,9 @@ enum StatusMenuIcon {
         context.drawPath(using: mode)
     }
 
-    private static func draw_scout(_ context: CGContext, awake: Bool, proxy: Bool) {
-        context.saveGState()
-        if proxy {
-            // Fit the open eyes above and to the left of the badge in both proxy states.
+    private static func draw_scout(_ context: CGContext, awake: Bool, compact: Bool) {
+        if compact {
+            // Fit the open eyes above and to the left of the badge.
             context.translateBy(x: -1.25, y: -0.25)
             context.scaleBy(x: 0.8, y: 0.8)
         }
@@ -92,7 +104,7 @@ enum StatusMenuIcon {
         if awake {
             context.setBlendMode(.clear)
             context.setLineWidth(2.25)
-            for x in [8.5, proxy ? 14.5 : 15.5] {
+            for x in [8.5, compact ? 14.5 : 15.5] {
                 context.move(to: CGPoint(x: x, y: 8.25))
                 context.addLine(to: CGPoint(x: x, y: 10.75))
             }
@@ -103,13 +115,10 @@ enum StatusMenuIcon {
             }
         }
         context.strokePath()
-        context.restoreGState()
     }
 
-    private static func draw_crest(_ context: CGContext, running: Bool, proxy: Bool) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        if proxy {
+    private static func draw_crest(_ context: CGContext, running: Bool, compact: Bool) {
+        if compact {
             context.translateBy(x: -1.85, y: -0.1)
             context.scaleBy(x: 0.84, y: 0.94)
         }
@@ -133,7 +142,7 @@ enum StatusMenuIcon {
         context.addCurve(to: CGPoint(x: 12.15, y: 1.65), control1: CGPoint(x: 3.75, y: 4.8),
                          control2: CGPoint(x: 7.25, y: 1.65))
         context.closePath()
-        context.setLineWidth(proxy ? 1.8 : 1.7)
+        context.setLineWidth(compact ? 1.8 : 1.7)
         context.drawPath(using: running ? .fillStroke : .stroke)
 
         if running {
@@ -146,10 +155,8 @@ enum StatusMenuIcon {
         }
     }
 
-    private static func draw_tidepool(_ context: CGContext, running: Bool, proxy: Bool) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.translateBy(x: proxy ? 8.6 : 12, y: proxy ? 8.5 : 9)
+    private static func draw_tidepool(_ context: CGContext, running: Bool, compact: Bool) {
+        context.translateBy(x: compact ? 8.6 : 12, y: compact ? 8.5 : 9)
         let window = CGRect(x: -8.1, y: -8.1, width: 16.2, height: 16.2)
         if running {
             context.fillEllipse(in: window)
@@ -175,19 +182,36 @@ enum StatusMenuIcon {
         context.strokePath()
     }
 
-    private static func draw_badge(_ context: CGContext, running: Bool) {
-        let radius: CGFloat = 5.5
+    private enum Badge { case tun, proxy, warning }
+
+    private static func draw_badge(_ context: CGContext, _ badge: Badge, at center: CGPoint, scale: CGFloat = 1) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: center.x, y: center.y)
+        context.scaleBy(x: scale, y: scale)
+        let shape = badge == .tun
+            ? CGPath(roundedRect: CGRect(x: -5.25, y: -5.25, width: 10.5, height: 10.5),
+                     cornerWidth: 2.75, cornerHeight: 2.75, transform: nil)
+            : CGPath(ellipseIn: CGRect(x: -5.5, y: -5.5, width: 11, height: 11), transform: nil)
         context.setBlendMode(.clear)
-        context.dot(badge, radius: radius + 1)
+        context.setLineWidth(2 / scale)
+        context.addPath(shape)
+        context.drawPath(using: .fillStroke)
         context.setBlendMode(.normal)
-        context.dot(badge, radius: radius)
+        context.addPath(shape)
+        context.fillPath()
         context.setBlendMode(.clear)
-        context.translateBy(x: badge.x, y: badge.y)
-        context.setLineWidth(1.8)
-        if running {
+        context.setLineWidth(badge == .tun ? 2.1 : 1.8)
+        switch badge {
+        case .tun:
+            context.move(to: CGPoint(x: -2.4, y: -2.25))
+            context.addLine(to: CGPoint(x: 2.4, y: -2.25))
+            context.move(to: CGPoint(x: 0, y: -2.25))
+            context.addLine(to: CGPoint(x: 0, y: 2.5))
+        case .proxy:
             context.addLines(between: [CGPoint(x: -3, y: 0), CGPoint(x: -1, y: 2.1),
                                        CGPoint(x: 3.1, y: -2)])
-        } else {
+        case .warning:
             // The core stopped with system proxy settings still to restore.
             context.dot(CGPoint(x: 0, y: 3), radius: 1)
             context.addLines(between: [CGPoint(x: 0, y: -3), CGPoint(x: 0, y: 0.25)])

@@ -177,9 +177,8 @@ struct State {
     std::map<wstring, RefreshFailure> failures;
     std::set<wstring> testing;
 
-    bool tun_button_visible() const {
-        return settings.preferences.show_tun_button || (tun && tun_transition.empty());
-    }
+    bool tun_active() const { return running && tun && tun_transition.empty(); }
+    bool tun_button_visible() const { return settings.preferences.show_tun_button || tun_active(); }
     int displayed_mode() const { return running ? status.mode : mode_index(settings.options.mode); }
 };
 
