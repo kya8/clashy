@@ -147,26 +147,28 @@
                                         </ResourceDictionary>
                                         <ResourceDictionary x:Key="HighContrast" />
                                     </ResourceDictionary.ThemeDictionaries>
-                                    <GeometryGroup x:Key="TunSymbol" FillRule="EvenOdd">
-                                        <EllipseGeometry Center="2,2" RadiusX="2" RadiusY="2" />
-                                        <EllipseGeometry Center="2,2" RadiusX="0.8" RadiusY="0.8" />
-                                        <EllipseGeometry Center="13,2" RadiusX="2" RadiusY="2" />
-                                        <EllipseGeometry Center="13,2" RadiusX="0.8" RadiusY="0.8" />
-                                        <EllipseGeometry Center="7.5,10" RadiusX="2" RadiusY="2" />
-                                        <EllipseGeometry Center="7.5,10" RadiusX="0.8" RadiusY="0.8" />
-                                        <EllipseGeometry Center="5.5,2" RadiusX="0.7" RadiusY="0.7" />
-                                        <EllipseGeometry Center="7.5,2" RadiusX="0.7" RadiusY="0.7" />
-                                        <EllipseGeometry Center="9.5,2" RadiusX="0.7" RadiusY="0.7" />
-                                        <EllipseGeometry Center="4,5" RadiusX="0.7" RadiusY="0.7" />
-                                        <EllipseGeometry Center="5.5,7" RadiusX="0.7" RadiusY="0.7" />
-                                        <EllipseGeometry Center="11,5" RadiusX="0.7" RadiusY="0.7" />
-                                        <EllipseGeometry Center="9.5,7" RadiusX="0.7" RadiusY="0.7" />
-                                    </GeometryGroup>
                                 </ResourceDictionary>
                             </ToggleButton.Resources>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <PathIcon x:Name="TunIcon" Data="{StaticResource TunSymbol}"
-                                          Width="15" Height="12" VerticalAlignment="Center" />
+                                <PathIcon x:Name="TunIcon" Width="15" Height="12" VerticalAlignment="Center">
+                                    <PathIcon.Data>
+                                        <GeometryGroup FillRule="EvenOdd">
+                                            <EllipseGeometry Center="2,2" RadiusX="2" RadiusY="2" />
+                                            <EllipseGeometry Center="2,2" RadiusX="0.8" RadiusY="0.8" />
+                                            <EllipseGeometry Center="13,2" RadiusX="2" RadiusY="2" />
+                                            <EllipseGeometry Center="13,2" RadiusX="0.8" RadiusY="0.8" />
+                                            <EllipseGeometry Center="7.5,10" RadiusX="2" RadiusY="2" />
+                                            <EllipseGeometry Center="7.5,10" RadiusX="0.8" RadiusY="0.8" />
+                                            <EllipseGeometry Center="5.5,2" RadiusX="0.7" RadiusY="0.7" />
+                                            <EllipseGeometry Center="7.5,2" RadiusX="0.7" RadiusY="0.7" />
+                                            <EllipseGeometry Center="9.5,2" RadiusX="0.7" RadiusY="0.7" />
+                                            <EllipseGeometry Center="4,5" RadiusX="0.7" RadiusY="0.7" />
+                                            <EllipseGeometry Center="5.5,7" RadiusX="0.7" RadiusY="0.7" />
+                                            <EllipseGeometry Center="11,5" RadiusX="0.7" RadiusY="0.7" />
+                                            <EllipseGeometry Center="9.5,7" RadiusX="0.7" RadiusY="0.7" />
+                                        </GeometryGroup>
+                                    </PathIcon.Data>
+                                </PathIcon>
                                 <TextBlock x:Name="TunState" FontWeight="SemiBold" />
                             </StackPanel>
                         </ToggleButton>
