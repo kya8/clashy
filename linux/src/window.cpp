@@ -15,7 +15,7 @@ string updated(int64_t timestamp) {
 }
 
 static const char* icon_name(int index) {
-    constexpr std::array icons{app_id, "clashy-crest", "clashy-summit", "clashy-tidepool"};
+    constexpr std::array icons{app_id, "clashy-swift", "clashy-summit", "clashy-relay"};
     return icons[std::clamp(index,0,3)];
 }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 enum AppIcon: String, CaseIterable, Codable, Identifiable {
-    case scout, summit, crest, tidepool
+    case scout, summit, swift, relay
 
     static let `default`: Self = .scout
 

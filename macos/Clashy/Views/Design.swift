@@ -10,8 +10,8 @@ extension AppIcon {
         switch self {
         case .scout: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage
         case .summit: NSImage(resource: .summit)
-        case .crest: NSImage(resource: .crest)
-        case .tidepool: NSImage(resource: .tidepool)
+        case .swift: NSImage(resource: .swift)
+        case .relay: NSImage(resource: .relay)
         }
     }
 }

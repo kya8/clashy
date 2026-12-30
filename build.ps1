@@ -148,7 +148,7 @@ function Build-App([switch] $Installer) {
     $base = "$ci/clashy-windows-$($Arch.ToLowerInvariant())-unsigned"
     $files = 'Clashy.exe', 'Clashy.pri', 'App.xbf', 'MainWindow.xbf', 'WorkspaceView.xbf',
         'Tun/ClashyTun.exe', 'Tun/Notices.txt',
-        'Scout.png', 'Summit.png', 'Crest.png', 'Tidepool.png', 'LICENSE.txt', 'libyaml-LICENSE.txt', 'quickjs-LICENSE.txt'
+        'Scout.png', 'Summit.png', 'Swift.png', 'Relay.png', 'LICENSE.txt', 'libyaml-LICENSE.txt', 'quickjs-LICENSE.txt'
     if ($Installer) {
         & "$PSScriptRoot/windows/installer/build.ps1" -MSBuild $msbuild -AppDir $out -Arch $Arch `
             -Version $version -Destination "$base.msi" -Files $files

@@ -340,7 +340,7 @@ void App::preferences() {
     auto direct = add_check("Download subscriptions without a proxy",p.direct_fetch);
     list = group(form.body,"Appearance");
     auto theme = field(list,"Theme",choice({"System","Light","Dark"},p.theme));
-    auto icon = field(list,"Clashy icon",choice({"Default","Crest","Summit","Tidepool"},p.icon));
+    auto icon = field(list,"Clashy icon",choice({"Default","Swift","Summit","Relay"},p.icon));
     list = group(form.body,"System proxy");
     auto enable = add_check("Enable when the core starts",p.enable_proxy);
     auto restore = add_check("Restore previous settings on stop and quit",p.restore_proxy);

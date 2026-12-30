@@ -24,8 +24,8 @@ enum StatusMenuIcon {
             switch icon {
             case .scout: draw_scout(context, awake: running || proxy, compact: compact)
             case .summit: draw_summit(context, running: running, compact: compact)
-            case .crest: draw_crest(context, running: running, compact: compact)
-            case .tidepool: draw_tidepool(context, running: running, compact: compact)
+            case .swift: draw_swift(context, running: running, compact: compact)
+            case .relay: draw_relay(context, running: running, compact: compact)
             }
             context.restoreGState()
 
@@ -117,69 +117,53 @@ enum StatusMenuIcon {
         context.strokePath()
     }
 
-    private static func draw_crest(_ context: CGContext, running: Bool, compact: Bool) {
+    private static func draw_swift(_ context: CGContext, running: Bool, compact: Bool) {
         if compact {
-            context.translateBy(x: -1.85, y: -0.1)
-            context.scaleBy(x: 0.84, y: 0.94)
+            context.translateBy(x: -0.35, y: -0.25)
+            context.scaleBy(x: 0.8, y: 0.8)
         }
-        context.move(to: CGPoint(x: 12.15, y: 1.65))
-        context.addCurve(to: CGPoint(x: 17.9, y: 5.8), control1: CGPoint(x: 15.55, y: 1.65),
-                         control2: CGPoint(x: 17.9, y: 3.55))
-        context.addCurve(to: CGPoint(x: 15.55, y: 6.65), control1: CGPoint(x: 17.9, y: 7.9),
-                         control2: CGPoint(x: 16.05, y: 8.05))
-        context.addCurve(to: CGPoint(x: 9.45, y: 9.1), control1: CGPoint(x: 14.6, y: 4.05),
-                         control2: CGPoint(x: 9.45, y: 5.35))
-        context.addCurve(to: CGPoint(x: 13.8, y: 12.65), control1: CGPoint(x: 9.45, y: 11.5),
-                         control2: CGPoint(x: 11.45, y: 12.65))
-        context.addCurve(to: CGPoint(x: 18.9, y: 10.9), control1: CGPoint(x: 16.1, y: 12.65),
-                         control2: CGPoint(x: 17.45, y: 12.15))
-        context.addCurve(to: CGPoint(x: 20, y: 11.7), control1: CGPoint(x: 19.85, y: 10.05),
-                         control2: CGPoint(x: 20.7, y: 10.15))
-        context.addCurve(to: CGPoint(x: 12, y: 16.4), control1: CGPoint(x: 18.65, y: 15.05),
-                         control2: CGPoint(x: 15.4, y: 16.4))
-        context.addCurve(to: CGPoint(x: 3.75, y: 9.1), control1: CGPoint(x: 7, y: 16.4),
-                         control2: CGPoint(x: 3.75, y: 13.5))
-        context.addCurve(to: CGPoint(x: 12.15, y: 1.65), control1: CGPoint(x: 3.75, y: 4.8),
-                         control2: CGPoint(x: 7.25, y: 1.65))
+        let wing = CGPoint(x: 1.85, y: 1.35)
+        context.move(to: wing)
+        context.addCurve(to: CGPoint(x: 16.6, y: 6.7), control1: CGPoint(x: 6.1, y: 5.6),
+                         control2: CGPoint(x: 15, y: 7.8))
+        context.addQuadCurve(to: CGPoint(x: 22.35, y: 6.45), control: CGPoint(x: 19.15, y: 4.65))
+        context.addCurve(to: CGPoint(x: 10.75, y: 16.5), control1: CGPoint(x: 18.4, y: 6.65),
+                         control2: CGPoint(x: 19.15, y: 13.75))
+        context.addQuadCurve(to: CGPoint(x: 11.55, y: 12.3), control: CGPoint(x: 12.65, y: 12.3))
+        context.addQuadCurve(to: CGPoint(x: 2.8, y: 16), control: CGPoint(x: 8.7, y: 11.7))
+        context.addLine(to: CGPoint(x: 4.65, y: 13.4))
+        context.addLine(to: CGPoint(x: 1.45, y: 13.4))
+        context.addCurve(to: CGPoint(x: 6.8, y: 8), control1: CGPoint(x: 6.65, y: 11.25),
+                         control2: CGPoint(x: 9.7, y: 10.05))
+        context.addQuadCurve(to: wing, control: CGPoint(x: 3, y: 5.4))
         context.closePath()
-        context.setLineWidth(compact ? 1.8 : 1.7)
+        context.setLineWidth(running ? 1 : 1.5)
         context.drawPath(using: running ? .fillStroke : .stroke)
 
         if running {
             context.setBlendMode(.clear)
-            context.setLineWidth(1.6)
-            context.move(to: CGPoint(x: 4.6, y: 15.3))
-            context.addCurve(to: CGPoint(x: 13.8, y: 11), control1: CGPoint(x: 7.4, y: 11.7),
-                             control2: CGPoint(x: 10.6, y: 11))
+            context.setLineWidth(1.4)
+            context.move(to: CGPoint(x: 7, y: 14.75))
+            context.addLine(to: CGPoint(x: 14.5, y: 9.9))
             context.strokePath()
         }
     }
 
-    private static func draw_tidepool(_ context: CGContext, running: Bool, compact: Bool) {
-        context.translateBy(x: compact ? 8.6 : 12, y: compact ? 8.5 : 9)
-        let window = CGRect(x: -8.1, y: -8.1, width: 16.2, height: 16.2)
-        if running {
-            context.fillEllipse(in: window)
-            context.setBlendMode(.clear)
-        } else {
-            context.setLineWidth(1.8)
-            context.strokeEllipse(in: window.insetBy(dx: 0.9, dy: 0.9))
+    private static func draw_relay(_ context: CGContext, running: Bool, compact: Bool) {
+        if compact {
+            context.translateBy(x: -1.6, y: 0)
+            context.scaleBy(x: 0.76, y: 0.76)
         }
-        context.dot(CGPoint(x: -2.35, y: -2.65), radius: running ? 2.05 : 1.8)
+        let gap: CGFloat = 0.98
+        context.setLineWidth(4.5)
+        context.addArc(center: CGPoint(x: 11.3, y: 9), radius: 5.9, startAngle: gap,
+                       endAngle: 2 * .pi - gap, clockwise: false)
         if !running {
-            context.addEllipse(in: window)
-            context.clip()
-        }
-        context.setLineWidth(running ? 1.7 : 1.8)
-        context.move(to: CGPoint(x: -8.8, y: 3.4))
-        context.addCurve(to: CGPoint(x: 8.65, y: -5.8), control1: CGPoint(x: -2.8, y: -2),
-                         control2: CGPoint(x: 1.5, y: 7.95))
-        if running {
-            context.move(to: CGPoint(x: -5.75, y: 7.95))
-            context.addCurve(to: CGPoint(x: 1.82, y: 1.65), control1: CGPoint(x: -4, y: 4.92),
-                             control2: CGPoint(x: -1.85, y: 2.78))
+            context.replacePathWithStrokedPath()
+            context.setLineWidth(1.45)
         }
         context.strokePath()
+        context.dot(CGPoint(x: 18.1, y: 9), radius: running ? 2.4 : 2.1)
     }
 
     private enum Badge { case tun, proxy, warning }

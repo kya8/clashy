@@ -5,7 +5,7 @@
 #include <shellapi.h>
 #include <clashy/desktop/model.hpp>
 
-inline constexpr std::array icon_files{L"Scout.png", L"Summit.png", L"Crest.png", L"Tidepool.png"};
+inline constexpr std::array icon_files{L"Scout.png", L"Summit.png", L"Swift.png", L"Relay.png"};
 
 class Tray {
 public:

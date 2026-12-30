@@ -337,7 +337,7 @@
                                     <Image Grid.Column="1" x:Name="IconPreview" Width="36" Height="36" />
                                     <ComboBox Grid.Column="2" x:Name="IconPicker" Width="150" AutomationProperties.Name="App icon">
                                         <x:String>Scout</x:String><x:String>Summit</x:String>
-                                        <x:String>Crest</x:String><x:String>Tidepool</x:String>
+                                        <x:String>Swift</x:String><x:String>Relay</x:String>
                                     </ComboBox>
                                 </Grid>
                                 <Expander Header="Sidebar sections" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
