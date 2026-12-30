@@ -20,28 +20,48 @@ constexpr auto item_path = "/StatusNotifierItem";
 constexpr auto menu_path = "/Menu";
 
 using Pixmap = std::array<guchar,32*32*4>;
+enum class Badge { tun, proxy, warning };
 
-// StatusNotifier has one overlay slot. Leave it for the proxy emblem and
-// draw the T directly into the 32px ARGB icon, above the emblem if present.
-void draw_tun_badge(Pixmap& bytes, bool proxy) {
-    int top = proxy ? 0 : 16;
-    int center_y = proxy ? 7 : 25;
-    for (int y=top; y<top+16; ++y) {
-        for (int x=16; x<32; ++x) {
+float glyph_coverage(Badge badge, float x, float y) {
+    if (badge == Badge::tun) {
+        bool bar = std::abs(x) < 5 && y > -5 && y < -2;
+        bool stem = std::abs(x) < 2 && y >= -2 && y < 5;
+        return bar || stem;
+    }
+    if (badge == Badge::warning) {
+        // Keep a full pixel between the stem and dot at 16px panel size.
+        return std::abs(x) < 2 && ((y > -6 && y < 2) || (y > 4 && y < 6));
+    }
+    // Distance to each stroke of the checkmark, measured from the joint.
+    auto stroke = [x=x+1,y=y-3](float dx, float dy) {
+        float t = std::clamp((x*dx + y*dy) / (dx*dx + dy*dy),0.f,1.f);
+        return std::hypot(x-t*dx,y-t*dy);
+    };
+    float distance = std::min(stroke(-3.5f,-3.5f),stroke(5.5f,-5.5f));
+    return std::clamp(2.f-distance,0.f,1.f);
+}
+
+// Some panels ignore StatusNotifier overlays. Bake both badges into the ARGB icon.
+void draw_badge(Pixmap& bytes, Badge badge, bool above_proxy = false) {
+    constexpr std::array<guchar,3> purple{125,84,215}, green{21,161,15}, red{215,48,48};
+    bool tun = badge == Badge::tun;
+    auto color = tun ? purple : badge == Badge::proxy ? green : red;
+    int radius = tun ? 7 : 8;
+    int cx = 32 - radius, cy = above_proxy ? radius : cx;
+    for (int y=std::max(0,cy-radius-2); y<std::min(32,cy+radius+2); ++y) {
+        for (int x=cx-radius-2; x<32; ++x) {
             auto pixel = bytes.data() + 4*(y*32+x);
-            // Rounded 14px tile with a 2px transparent gutter.
-            float dx = std::abs(x + 0.5f - 25);
-            float dy = y + 0.5f - center_y;
-            float radius = std::hypot(std::max(0.f, dx - 3), std::max(0.f, std::abs(dy) - 3));
-            if (radius >= 4.5f) {
-                pixel[0] = static_cast<guchar>(pixel[0] * std::clamp(radius - 5.5f, 0.f, 1.f));
+            float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+            // Signed distance from the rounded T tile or circle, with a 2px gutter.
+            float edge = tun ? std::hypot(std::max(0.f,std::abs(dx)-3),std::max(0.f,std::abs(dy)-3)) - 4
+                             : std::hypot(dx,dy) - radius;
+            if (edge >= 0.5f) {
+                pixel[0] = static_cast<guchar>(pixel[0] * std::clamp(edge - 1.5f,0.f,1.f));
                 continue;
             }
-            bool bar = dx < 5 && dy > -5 && dy < -2;
-            bool stem = dx < 2 && dy >= -2 && dy < 5;
-            constexpr std::array<guchar,3> white{255,255,255}, purple{125,84,215};
-            pixel[0] = static_cast<guchar>(255 * std::min(1.f, 4.5f - radius));
-            std::ranges::copy(bar || stem ? white : purple, pixel+1);
+            float white = glyph_coverage(badge,dx,dy);
+            pixel[0] = static_cast<guchar>(255 * std::min(1.f,0.5f-edge));
+            for (int i=0; i<3; ++i) pixel[i+1] = static_cast<guchar>(std::lerp(color[i],255.f,white));
         }
     }
 }
@@ -198,8 +218,9 @@ class Indicator final : public Tray {
     GVariant* icon() const {
         auto file = icon_resource(app.state.settings.preferences.icon);
         bool tun = app.state.tun_active();
-        int size = tun ? 28 : 32;
-        int top = tun && app.state.proxy ? 2 : 0;
+        bool proxy = app.state.proxy;
+        int size = tun || proxy ? 28 : 32;
+        int top = tun && proxy ? 2 : 0;
         Ref<GdkPixbuf> image(gdk_pixbuf_new_from_resource_at_scale(file.c_str(),size,size,false,nullptr));
         GVariantBuilder images;
         g_variant_builder_init(&images,G_VARIANT_TYPE("a(iiay)"));
@@ -214,7 +235,8 @@ class Indicator final : public Tray {
                     std::copy_n(p,3,dest+1);
                 }
             }
-            if (tun) draw_tun_badge(bytes,app.state.proxy);
+            if (tun) draw_badge(bytes,Badge::tun,proxy);
+            if (proxy) draw_badge(bytes,app.state.running ? Badge::proxy : Badge::warning);
             g_variant_builder_add(&images,"(ii@ay)",32,32,
                 g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,bytes.data(),bytes.size(),1));
         }
@@ -234,10 +256,9 @@ class Indicator final : public Tray {
         if (key == "Menu") return g_variant_new_object_path(menu_path);
         if (key == "ItemIsMenu") return g_variant_new_boolean(false);
         if (key == "ToolTip") return g_variant_new("(sa(iiay)ss)","",nullptr,"Clashy",status().c_str());
-        if (key == "Status") return g_variant_new_string(app.state.proxy && !app.state.running ? "NeedsAttention" : "Active");
-        if (key == "IconPixmap") return icon();
-        if (key == "OverlayIconName" && app.state.proxy)
-            return g_variant_new_string(app.state.running ? "emblem-ok-symbolic" : "dialog-warning-symbolic");
+        bool warning = app.state.proxy && !app.state.running;
+        if (key == "Status") return g_variant_new_string(warning ? "NeedsAttention" : "Active");
+        if (key == "IconPixmap" || (key == "AttentionIconPixmap" && warning)) return icon();
         if (key.ends_with("Pixmap")) return g_variant_new_array(G_VARIANT_TYPE("(iiay)"),nullptr,0);
         return g_variant_new_string("");
     }
@@ -289,7 +310,7 @@ public:
         build();
         g_dbus_connection_emit_signal(bus,nullptr,menu_path,menu_name,"LayoutUpdated",
             g_variant_new("(ui)",++revision,0),nullptr);
-        for (auto event : {"NewToolTip","NewIcon","NewOverlayIcon"})
+        for (auto event : {"NewToolTip","NewIcon","NewAttentionIcon"})
             g_dbus_connection_emit_signal(bus,nullptr,item_path,item_name,event,nullptr,nullptr);
         g_dbus_connection_emit_signal(bus,nullptr,item_path,item_name,"NewStatus",
             g_variant_new("(s)",app.state.proxy && !app.state.running ? "NeedsAttention" : "Active"),nullptr);

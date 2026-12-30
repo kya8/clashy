@@ -32,6 +32,7 @@
       <arg type="s" direction="in"/>
     </method>
     <signal name="NewIcon"/>
+    <signal name="NewAttentionIcon"/>
     <signal name="NewOverlayIcon"/>
     <signal name="NewToolTip"></signal>
     <signal name="NewStatus"><arg type="s"/></signal>
