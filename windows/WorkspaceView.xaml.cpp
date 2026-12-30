@@ -395,11 +395,13 @@ void WorkspaceView::update_status(bool completed, bool failed, bool options_chan
     ProxyButton().IsChecked(state.proxy);
     ProxySwitch().IsOn(state.proxy);
     ProxyState().Text(state.proxy ? L"Proxy On" : L"Proxy Off");
+    bool changing_tun = !state.tun_transition.empty();
     TunButton().Visibility(shown(state.tun_button_visible()));
-    TunButton().IsChecked(state.tun && state.tun_transition.empty());
-    TunState().Text(!state.tun_transition.empty() ? state.tun_transition + L" TUN…" :
+    TunButton().IsChecked(state.tun && !changing_tun);
+    TunIcon().Visibility(shown(!changing_tun));
+    TunState().Text(changing_tun ? state.tun_transition + L" TUN…" :
                     state.tun ? L"TUN On" : L"TUN Off");
-    auto tun_tip = !state.tun_transition.empty() ? TunState().Text() :
+    auto tun_tip = changing_tun ? TunState().Text() :
         hstring(!state.running ? L"Start Clash to enable TUN" : state.tun ? L"Turn off TUN" : L"Turn on TUN");
     ToolTipService::SetToolTip(TunButton(), box_value(tun_tip));
     TunSwitch().IsOn(state.tun);

@@ -521,16 +521,48 @@
                 <child type="end">
                   <object class="GtkButton" id="tun">
                     <property name="visible">false</property>
-                    <property name="label">TUN Off</property>
                     <property name="valign">center</property>
                     <style><class name="tun"/></style>
+                    <property name="child">
+                      <object class="GtkBox">
+                        <property name="halign">center</property>
+                        <property name="spacing">6</property>
+                        <child>
+                          <object class="GtkImage" id="tun_icon">
+                            <property name="icon-name">clashy-tun-symbolic</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="tun_label">
+                            <property name="label">TUN Off</property>
+                            <style><class name="heading"/></style>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
                   </object>
                 </child>
                 <child type="end">
                   <object class="GtkButton" id="proxy">
-                    <property name="label">Proxy Off</property>
                     <property name="valign">center</property>
                     <style><class name="proxy"/></style>
+                    <property name="child">
+                      <object class="GtkBox">
+                        <property name="halign">center</property>
+                        <property name="spacing">6</property>
+                        <child>
+                          <object class="GtkImage" id="proxy_icon">
+                            <property name="icon-name">clashy-proxy-off-symbolic</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="proxy_label">
+                            <property name="label">Proxy Off</property>
+                            <style><class name="heading"/></style>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
                   </object>
                 </child>
                 <child type="end">

@@ -5,6 +5,9 @@
     <file>tun-install.sh</file>
     <file>window.ui</file>
     <file>style.css</file>
+    <file>icons/scalable/actions/clashy-proxy-off-symbolic.svg</file>
+    <file>icons/scalable/actions/clashy-proxy-on-symbolic.svg</file>
+    <file>icons/scalable/actions/clashy-tun-symbolic.svg</file>
     <file alias="icons/128x128/apps/io.github.kya8.Clashy.png">AppIcon.appiconset/AppIcon-128.png</file>
     <file alias="icons/512x512/apps/clashy-swift.png">Swift.imageset/Swift.png</file>
     <file alias="icons/512x512/apps/clashy-summit.png">Summit.imageset/Summit.png</file>

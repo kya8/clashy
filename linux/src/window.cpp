@@ -290,7 +290,9 @@ void App::refresh(bool navigation) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(control),i == mode);
     }
     auto proxy = widget("proxy");
-    gtk_button_set_label(GTK_BUTTON(proxy),state.proxy ? "Proxy On" : "Proxy Off");
+    gtk_image_set_from_icon_name(GTK_IMAGE(widget("proxy_icon")),
+        state.proxy ? "clashy-proxy-on-symbolic" : "clashy-proxy-off-symbolic");
+    set_label(widget("proxy_label"),state.proxy ? "Proxy On" : "Proxy Off");
     toggle_style(proxy,"active",state.proxy);
     gtk_switch_set_active(GTK_SWITCH(widget("proxy_switch")),state.proxy);
     gtk_switch_set_state(GTK_SWITCH(widget("proxy_switch")),state.proxy);
@@ -299,7 +301,8 @@ void App::refresh(bool navigation) {
     gtk_widget_set_visible(tun,state.tun_button_visible());
     auto changing_tun = !state.tun_transition.empty();
     auto caption = changing_tun ? utf8(state.tun_transition)+" TUN…" : state.tun ? "TUN On" : "TUN Off";
-    gtk_button_set_label(GTK_BUTTON(tun),caption.c_str());
+    gtk_widget_set_visible(widget("tun_icon"),!changing_tun);
+    set_label(widget("tun_label"),caption);
     toggle_style(tun,"active",state.tun && !changing_tun);
     auto tip = changing_tun ? caption : !state.running ? "Start Clash to enable TUN." :
         !state.tun_error.empty() ? utf8(state.tun_error) : state.tun ? "Disable TUN" : "Enable TUN and restart the core";

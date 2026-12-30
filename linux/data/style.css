@@ -12,7 +12,8 @@
   background: var(--accent-bg-color);
   color: var(--accent-fg-color);
 }
-.proxy, .tun { min-width: 78px; }
+.proxy { min-width: 92px; }
+.tun { min-width: 80px; }
 button.tun.active { background: #7d54d7; color: white; }
 button.tun.active:hover { background: #7047cc; }
 button.tun.active:active { background: #6038b7; }
