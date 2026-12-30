@@ -54,13 +54,6 @@ any Linux desktop system with recent __glibc__.
 Extract it to a stable location, run `integrate.sh` to setup desktop
 integration, and it should appear in your application launcher.
 
-
-> [!NOTE]
-> Clashy is [MIT-licensed](LICENSE). The bundled Mihomo core is licensed
-> under GPLv3. See `Contents/Resources/Core/` on macOS or `Core/` on Windows
-> for its license and dependency notices, and the release notes for source
-> links.
-
 # Getting started
 
 1. If no core is bundled, click **Choose Binary…** in **Overview** and
@@ -74,3 +67,14 @@ macOS may ask you to authorize proxy changes. The
 lets you skip repeated prompts.
 
 [Usage guide](doc/usage.md) · [Build and packaging](doc/development.md)
+
+# License
+
+Copyright (c) 2026 kya8
+
+Clashy is licensed under the GNU General Public License, version 3 only
+([GPL-3.0-only](LICENSE)).
+
+The bundled Mihomo core is licensed under GPLv3. Its license and dependency
+notices are in `Contents/Resources/Core/` on macOS, `Core/` on Windows, and
+`core/` on Linux. See the release notes for source links.
