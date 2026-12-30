@@ -16,6 +16,25 @@ string value(GtkWidget* w) { return gtk_editable_get_text(GTK_EDITABLE(w)); }
 int index(GtkWidget* w) { return gtk_drop_down_get_selected(GTK_DROP_DOWN(w)); }
 bool checked(GtkWidget* w) { return gtk_check_button_get_active(GTK_CHECK_BUTTON(w)); }
 
+GtkWidget* icon_picker(int selected) {
+    auto picker = choice({"Default","Swift","Summit","Relay"},selected);
+    Ref<GtkListItemFactory> factory(gtk_signal_list_item_factory_new());
+    on<void,GtkListItem*>(factory.get(),"bind",[](GtkListItem* item) {
+        auto name = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
+        auto preview = gtk_image_new_from_resource(icon_resource(gtk_list_item_get_position(item)).c_str());
+        gtk_image_set_pixel_size(GTK_IMAGE(preview),18);
+        auto mark = gtk_image_new_from_icon_name("object-select-symbolic");
+        g_object_bind_property(item,"selected",mark,"visible",G_BINDING_SYNC_CREATE);
+        auto line = row();
+        add(line,preview);
+        add(line,expand(label(name)));
+        add(line,mark);
+        gtk_list_item_set_child(item,line);
+    });
+    gtk_drop_down_set_factory(GTK_DROP_DOWN(picker),factory.get());
+    return picker;
+}
+
 GtkWidget* check(string const& title, bool active) {
     auto w = gtk_check_button_new_with_label(title.c_str());
     gtk_check_button_set_active(GTK_CHECK_BUTTON(w),active);
@@ -340,7 +359,7 @@ void App::preferences() {
     auto direct = add_check("Download subscriptions without a proxy",p.direct_fetch);
     list = group(form.body,"Appearance");
     auto theme = field(list,"Theme",choice({"System","Light","Dark"},p.theme));
-    auto icon = field(list,"Clashy icon",choice({"Default","Swift","Summit","Relay"},p.icon));
+    auto icon = field(list,"Clashy icon",icon_picker(p.icon));
     list = group(form.body,"System proxy");
     auto enable = add_check("Enable when the core starts",p.enable_proxy);
     auto restore = add_check("Restore previous settings on stop and quit",p.restore_proxy);

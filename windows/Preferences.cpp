@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include <filesystem>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Windows.System.h>
 
@@ -26,6 +27,18 @@ void WorkspaceView::setup_preferences() {
     ShowTunButton().IsOn(p.show_tun_button);
     DirectFetch().IsOn(p.direct_fetch);
     RestoreProxy().IsOn(p.restore_proxy);
+    auto icon_row = IconPicker().Resources().Lookup(box_value(L"IconRow")).as<DataTemplate>();
+    for (auto file : icon_files) {
+        auto row = icon_row.LoadContent().as<ComboBoxItem>();
+        auto preview = row.FindName(L"IconPreview").as<Image>();
+        Media::Imaging::BitmapImage source;
+        source.DecodePixelType(Media::Imaging::DecodePixelType::Logical);
+        source.DecodePixelWidth(static_cast<int>(preview.Width()));
+        source.UriSource(Windows::Foundation::Uri(wstring(L"ms-appx:///") + file));
+        preview.Source(source);
+        row.FindName(L"IconLabel").as<TextBlock>().Text(std::filesystem::path(file).stem().wstring());
+        IconPicker().Items().Append(row);
+    }
     IconPicker().SelectedIndex(p.icon);
     Bypass().Text(p.bypass);
     group_width = p.group_width;
@@ -135,7 +148,6 @@ void WorkspaceView::update_preferences() {
         Media::Imaging::BitmapImage source(uri);
         TitleIcon().Source(source);
         OverviewIcon().Source(source);
-        IconPreview().Source(source);
     }
     if (sidebar == p.sidebar && hidden == p.hidden) return;
     sidebar = p.sidebar;

@@ -332,12 +332,20 @@
                                         <x:String>System</x:String><x:String>Light</x:String><x:String>Dark</x:String>
                                     </ComboBox>
                                 </Grid>
-                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                                <Grid ColumnDefinitions="*,Auto">
                                     <TextBlock Text="App icon" VerticalAlignment="Center" />
-                                    <Image Grid.Column="1" x:Name="IconPreview" Width="36" Height="36" />
-                                    <ComboBox Grid.Column="2" x:Name="IconPicker" Width="150" AutomationProperties.Name="App icon">
-                                        <x:String>Scout</x:String><x:String>Summit</x:String>
-                                        <x:String>Swift</x:String><x:String>Relay</x:String>
+                                    <ComboBox Grid.Column="1" x:Name="IconPicker" Width="150" AutomationProperties.Name="App icon">
+                                        <ComboBox.Resources>
+                                            <DataTemplate x:Key="IconRow">
+                                                <ComboBoxItem AutomationProperties.LabeledBy="{Binding ElementName=IconLabel}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <Image x:Name="IconPreview" Width="20" Height="20"
+                                                               AutomationProperties.AccessibilityView="Raw" />
+                                                        <TextBlock x:Name="IconLabel" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </ComboBoxItem>
+                                            </DataTemplate>
+                                        </ComboBox.Resources>
                                     </ComboBox>
                                 </Grid>
                                 <Expander Header="Sidebar sections" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">

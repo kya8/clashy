@@ -14,26 +14,24 @@ extension AppIcon {
         case .relay: NSImage(resource: .relay)
         }
     }
+
+    @MainActor func thumbnail(size: CGFloat) -> NSImage {
+        // Downsample alternate icons at the display scale from their full-size representations.
+        let source = image
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            NSGraphicsContext.current?.imageInterpolation = .high
+            source.draw(in: rect)
+            return true
+        }
+    }
 }
 
 struct BrandMark: View {
     let icon: AppIcon
     let size: CGFloat
 
-    private var thumbnail: NSImage {
-        // Downsample at the display scale before SwiftUI composites the icon.
-        // Alternate icons only have full-size representations.
-        let source = icon.image
-        let edge = (size * 1.2).rounded()
-        return NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSGraphicsContext.current?.imageInterpolation = .high
-            source.draw(in: rect)
-            return true
-        }
-    }
-
     var body: some View {
-        Image(nsImage: thumbnail)
+        Image(nsImage: icon.thumbnail(size: (size * 1.2).rounded()))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
