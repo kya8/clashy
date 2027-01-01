@@ -1,4 +1,3 @@
-import AppKit
 import ServiceManagement
 import SwiftUI
 
@@ -33,12 +32,15 @@ private struct GeneralSettings: View {
                 Picker("Theme", selection: preference(\.appearance)) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                 }
-                HStack {
-                    Text("App icon")
-                    Spacer()
-                    AppIconPicker(selection: preference(\.icon))
-                        .controlSize(.large)
-                        .fixedSize()
+                Picker("App icon", selection: preference(\.icon)) {
+                    ForEach(AppIcon.allCases) { icon in
+                        Label {
+                            Text(icon.title)
+                        } icon: {
+                            Image(nsImage: icon.thumbnail(size: 16))
+                        }
+                        .tag(icon)
+                    }
                 }
                 LabeledContent("Sidebar sections") {
                     Button("Customize…") { shows_sidebar_editor = true }
@@ -80,47 +82,6 @@ private struct GeneralSettings: View {
             get: { model.settings[keyPath: key] },
             set: { value in model.change_preferences { $0[keyPath: key] = value } }
         )
-    }
-}
-
-// SwiftUI menu pickers shrink previews to the standard menu row height.
-private struct AppIconPicker: NSViewRepresentable {
-    @Binding var selection: AppIcon
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeNSView(context: Context) -> NSPopUpButton {
-        let menu = NSMenu()
-        for icon in AppIcon.allCases {
-            let item = menu.addItem(withTitle: icon.title, action: nil, keyEquivalent: "")
-            item.representedObject = icon
-            item.image = icon.thumbnail(size: 26)
-            item.preferredImageVisibility = .visible
-        }
-        let button = NSPopUpButton(popUpMenu: menu, target: context.coordinator,
-                                   action: #selector(Coordinator.select_icon(_:)))
-        button.font = .menuFont(ofSize: 15)
-        button.setAccessibilityLabel("App icon")
-        return button
-    }
-
-    func updateNSView(_ button: NSPopUpButton, context: Context) {
-        context.coordinator.parent = self
-        button.isEnabled = context.environment.isEnabled
-        button.selectItem(at: button.indexOfItem(withRepresentedObject: selection))
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var parent: AppIconPicker
-
-        init(_ parent: AppIconPicker) { self.parent = parent }
-
-        @objc func select_icon(_ button: NSPopUpButton) {
-            if let icon = button.selectedItem?.representedObject as? AppIcon {
-                parent.selection = icon
-            }
-        }
     }
 }
 
