@@ -267,6 +267,13 @@ public:
     RulePage page(RuleQuery const& query);
 };
 
+// Both desktop readers prefix the core's output with the local receipt time.
+struct LogEntry {
+    wstring time, level, message;
+    explicit LogEntry(wstring_view line);
+    bool matches_level(int selected) const;
+};
+
 struct Update {
     std::optional<State> state;
     std::optional<Traffic> traffic;

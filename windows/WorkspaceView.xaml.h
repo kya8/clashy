@@ -23,6 +23,8 @@ struct WorkspaceView : WorkspaceViewT<WorkspaceView> {
     void update_busy();
     void open_tun_settings();
     void display(clashy::Update update);
+    void log_row(Microsoft::UI::Xaml::FrameworkElement const& sender,
+                 Microsoft::UI::Xaml::DataContextChangedEventArgs const& args);
 
 private:
     MainWindow& owner;

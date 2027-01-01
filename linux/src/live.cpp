@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include <nlohmann/json.hpp>
 
 namespace clashy {
 namespace {
@@ -37,11 +38,47 @@ GtkWidget* cell(wstring const& value) {
     return w;
 }
 
-void resize(GtkStringList* model, size_t n) {
+void resize(GtkStringList* model, size_t n, guint keep = 0) {
     // The immutable snapshot owns cell data. GTK only binds visible rows.
-    std::vector<const char*> positions(n+1,"");
+    auto count = g_list_model_get_n_items(G_LIST_MODEL(model));
+    if (keep == n && count == n) return;
+    std::vector<const char*> positions(n-keep+1,"");
     positions.back() = nullptr;
-    gtk_string_list_splice(model,0,g_list_model_get_n_items(G_LIST_MODEL(model)),positions.data());
+    gtk_string_list_splice(model,keep,count-keep,positions.data());
+}
+
+string log_message(LogEntry const& entry) {
+    auto message = utf8(entry.message);
+    if (entry.level != L"CORE" && message.starts_with('"')) {
+        auto parsed = nlohmann::json::parse(message,nullptr,false);
+        if (parsed.is_string()) return parsed.get<string>();
+    }
+    return message;
+}
+
+void setup_log_row(GtkListItem* item) {
+    auto box = row(11);
+    auto time = label("","dim-label");
+    auto level = label("","log-level");
+    gtk_widget_set_size_request(time,75,-1);
+    gtk_widget_set_size_request(level,59,-1);
+    gtk_widget_set_valign(time,GTK_ALIGN_START);
+    gtk_widget_set_valign(level,GTK_ALIGN_START);
+    auto message = gtk_label_new(nullptr);
+    auto attrs = pango_attr_list_new();
+    pango_attr_list_insert(attrs,pango_attr_insert_hyphens_new(false));
+    gtk_label_set_attributes(GTK_LABEL(message),attrs);
+    pango_attr_list_unref(attrs);
+    gtk_label_set_xalign(GTK_LABEL(message),0);
+    gtk_label_set_selectable(GTK_LABEL(message),true);
+    gtk_label_set_wrap(GTK_LABEL(message),true);
+    gtk_label_set_wrap_mode(GTK_LABEL(message),PANGO_WRAP_WORD_CHAR);
+    add(box,time);
+    add(box,level);
+    add(box,expand(message));
+    gtk_list_item_set_activatable(item,false);
+    gtk_list_item_set_selectable(item,false);
+    gtk_list_item_set_child(item,box);
 }
 
 int index_of(GtkWidget* drop) { return gtk_drop_down_get_selected(GTK_DROP_DOWN(drop)); }
@@ -144,11 +181,45 @@ void App::setup_live() {
         if (gtk_check_button_get_active(GTK_CHECK_BUTTON(follow))) render_log();
     });
     add(top,button("Clear",[this] { submit(Client::clear_logs(),[this] { log.clear(); render_log(); }); }));
-    log_view = style(gtk_text_view_new(),"code");
-    gtk_text_view_set_editable(GTK_TEXT_VIEW(log_view),false);
-    gtk_text_view_set_monospace(GTK_TEXT_VIEW(log_view),true);
-    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(log_view),GTK_WRAP_WORD_CHAR);
-    add(widget("logs"),scroll(log_view));
+    log_model.reset(gtk_string_list_new(nullptr));
+    auto selection = gtk_no_selection_new(G_LIST_MODEL(g_object_ref(log_model.get())));
+    auto factory = gtk_signal_list_item_factory_new();
+    on<void,GtkListItem*>(factory,"setup",setup_log_row);
+    on<void,GtkListItem*>(factory,"bind",[this](GtkListItem* item) {
+        LogEntry entry(log.at(visible_log.at(gtk_list_item_get_position(item))));
+        auto time = gtk_widget_get_first_child(gtk_list_item_get_child(item));
+        auto severity = gtk_widget_get_next_sibling(time);
+        set_label(time,utf8(entry.time));
+        set_label(severity,utf8(entry.level));
+        toggle_style(severity,"warning",entry.level == L"WARNING");
+        toggle_style(severity,"error",entry.level == L"ERROR");
+        set_label(gtk_widget_get_next_sibling(severity),log_message(entry));
+    });
+    auto list = gtk_list_view_new(GTK_SELECTION_MODEL(selection),factory);
+    gtk_widget_set_valign(list,GTK_ALIGN_END);
+    log_pane = style(scroll(list),"log-pane");
+    // GtkListView's natural height excludes wrapping. Use the measured height
+    // for short histories and remeasure when the available width changes.
+    auto pane = GTK_SCROLLED_WINDOW(log_pane);
+    on(gtk_scrolled_window_get_hadjustment(pane),"changed",[list] {
+        post([view=retain(list)] { gtk_widget_set_size_request(view.get(),-1,-1); });
+    });
+    auto vertical = gtk_scrolled_window_get_vadjustment(pane);
+    on(vertical,"changed",[this,list,vertical] {
+        auto page_size = gtk_adjustment_get_page_size(vertical);
+        auto content = gtk_adjustment_get_upper(vertical);
+        if (page_size < gtk_widget_get_height(log_pane) && page_size < content)
+            gtk_widget_set_size_request(list,-1,int(content));
+        if (page_size < content && gtk_check_button_get_active(GTK_CHECK_BUTTON(follow)))
+            gtk_adjustment_set_value(vertical,content-page_size);
+    });
+    gtk_widget_set_overflow(log_pane,GTK_OVERFLOW_HIDDEN);
+    add(widget("logs"),log_pane);
+    log_empty = adw_status_page_new();
+    adw_status_page_set_icon_name(ADW_STATUS_PAGE(log_empty),"utilities-terminal-symbolic");
+    gtk_widget_set_vexpand(log_empty,true);
+    add(widget("logs"),log_empty);
+    render_log();
 }
 
 void App::render_rules(RulePage value) {
@@ -180,27 +251,34 @@ void App::render_totals(Traffic const& t) {
     set_label(widget("total1"),utf8(bytes(t.sent))+" sent");
 }
 
-void App::render_log() {
-    auto buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(log_view));
+void App::render_log(size_t first) {
     auto search = take(g_utf8_casefold(gtk_editable_get_text(GTK_EDITABLE(log_search)),-1));
     auto selected = index_of(level);
-    constexpr std::array levels{"","debug","info","warn","error"};
-    string text;
-    for (auto const& line : log) {
-        auto entry = utf8(line);
+    if (!first) visible_log.clear();
+    auto keep = visible_log.size();
+    for (size_t i = first; i < log.size(); ++i) {
         if (selected || !search.empty()) {
-            auto folded = take(g_utf8_casefold(entry.c_str(),-1));
-            if (!folded.contains(search) || !folded.contains(levels[selected])) continue;
+            LogEntry entry(log[i]);
+            if (!entry.matches_level(selected)) continue;
+            if (!search.empty()) {
+                auto text = utf8(entry.time) + "  " + utf8(entry.level) + "  " + log_message(entry);
+                if (!take(g_utf8_casefold(text.c_str(),-1)).contains(search)) continue;
+            }
         }
-        text += entry + '\n';
+        visible_log.push_back(i);
     }
-    gtk_text_buffer_set_text(buffer,text.data(),text.size());
-    if (gtk_check_button_get_active(GTK_CHECK_BUTTON(follow))) {
-        GtkTextIter end;
-        gtk_text_buffer_get_end_iter(buffer,&end);
-        auto mark = gtk_text_buffer_create_mark(buffer,nullptr,&end,false);
-        gtk_text_view_scroll_to_mark(GTK_TEXT_VIEW(log_view),mark,0,false,0,1);
-        gtk_text_buffer_delete_mark(buffer,mark);
+    auto list = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(log_pane));
+    gtk_widget_set_size_request(list,-1,-1);
+    resize(log_model.get(),visible_log.size(),keep);
+    gtk_widget_set_visible(log_pane,!visible_log.empty());
+    gtk_widget_set_visible(log_empty,visible_log.empty());
+    if (visible_log.empty()) {
+        auto status = ADW_STATUS_PAGE(log_empty);
+        adw_status_page_set_title(status,log.empty() ? "No log messages" : "No matching messages");
+        adw_status_page_set_description(status,log.empty() ? "Messages from the Clash core will appear here." :
+                                                        "Try a different search or log level.");
+    } else if (gtk_check_button_get_active(GTK_CHECK_BUTTON(follow))) {
+        gtk_list_view_scroll_to(GTK_LIST_VIEW(list),visible_log.size()-1,GTK_LIST_SCROLL_NONE,nullptr);
     }
 }
 }

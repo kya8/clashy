@@ -14,6 +14,15 @@ static Visibility shown(bool visible) {
     return visible ? Visibility::Visible : Visibility::Collapsed;
 }
 
+static hstring log_message(clashy::LogEntry const& entry) {
+    using namespace Windows::Data::Json;
+    JsonValue parsed{nullptr};
+    if (entry.level != L"CORE" && entry.message.starts_with(L'"') &&
+        JsonValue::TryParse(entry.message, parsed) && parsed.ValueType() == JsonValueType::String)
+        return parsed.GetString();
+    return hstring(entry.message);
+}
+
 void WorkspaceView::setup_text() {
     Follow().IsOn(prefs.follow);
     LogLevel().SelectedIndex(prefs.log_level);
@@ -65,28 +74,21 @@ void WorkspaceView::setup_text() {
     }));
 }
 
-void WorkspaceView::load_rules(size_t index, bool reload) {
-    owner.generation = owner.client->observe(clashy::Monitor::rules, {wstring(prefs.rule_filter), index}, reload);
+void WorkspaceView::log_row(FrameworkElement const& sender, DataContextChangedEventArgs const& args) {
+    if (!attached || !args.NewValue()) return;
+    clashy::LogEntry entry(unbox_value<hstring>(args.NewValue()));
+    auto cells = sender.as<Grid>().Children();
+    cells.GetAt(0).as<TextBlock>().Text(entry.time);
+    auto level = cells.GetAt(1).as<TextBlock>();
+    level.Text(entry.level);
+    auto key = entry.level == L"ERROR" ? L"ErrorLevel" :
+               entry.level == L"WARNING" ? L"WarningLevel" : L"NormalLevel";
+    level.Foreground(Lines().Resources().Lookup(box_value(hstring(key))).as<Media::Brush>());
+    cells.GetAt(2).as<TextBlock>().Text(log_message(entry));
 }
 
-static wstring log_line(wstring const& line, int filter) {
-    using namespace Windows::Data::Json;
-    wstring level = L"core";
-    auto start = line.find(L" level=");
-    auto msg = line.find(L" msg=");
-    wstring message = line.substr(10);
-    if (start != line.npos && msg != line.npos && start + 7 < msg) {
-        level = line.substr(start + 7, msg - start - 7);
-        if (level == L"warn") level = L"warning";
-        if (level == L"fatal" || level == L"panic") level = L"error";
-        message = line.substr(msg + 5);
-        JsonValue parsed{nullptr};
-        if (JsonValue::TryParse(message, parsed) && parsed.ValueType() == JsonValueType::String)
-            message = parsed.GetString();
-    }
-    constexpr std::array levels{L"all", L"debug", L"info", L"warning", L"error", L"core"};
-    if (filter > 0 && level != levels.at(filter)) return {};
-    return std::format(L"{}  {:7}  {}", line.substr(0, 8), level, message);
+void WorkspaceView::load_rules(size_t index, bool reload) {
+    owner.generation = owner.client->observe(clashy::Monitor::rules, {wstring(prefs.rule_filter), index}, reload);
 }
 
 void WorkspaceView::show_text() {
@@ -123,12 +125,17 @@ void WorkspaceView::show_text() {
     auto items = Lines().Items();
     uint32_t count{};
     for (auto const& line : lines) {
-        auto value = log_line(line, prefs.log_level);
-        if (value.empty()) continue;
-        if (!filter.empty() && FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | NORM_IGNORECASE,
-            value.c_str(), -1, filter.c_str(), -1, nullptr, nullptr, nullptr, 0) < 0) continue;
-        if (count >= items.Size()) items.Append(box_value(hstring(value)));
-        else if (unbox_value<hstring>(items.GetAt(count)) != value) items.SetAt(count, box_value(hstring(value)));
+        if (prefs.log_level || !filter.empty()) {
+            clashy::LogEntry entry(line);
+            if (!entry.matches_level(prefs.log_level)) continue;
+            if (!filter.empty()) {
+                auto text = std::format(L"{}  {:7}  {}", entry.time, entry.level, wstring_view(log_message(entry)));
+                if (FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | NORM_IGNORECASE,
+                    text.c_str(), -1, filter.c_str(), -1, nullptr, nullptr, nullptr, 0) < 0) continue;
+            }
+        }
+        if (count >= items.Size()) items.Append(box_value(hstring(line)));
+        else if (unbox_value<hstring>(items.GetAt(count)) != line) items.SetAt(count, box_value(hstring(line)));
         ++count;
     }
     while (items.Size() > count) items.RemoveAtEnd();

@@ -12,6 +12,7 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <ctime>
 #include <deque>
 #include <fstream>
 #include <mutex>
@@ -182,6 +183,10 @@ public:
     ~Core() override { stop(); }
 
     void record(wstring line) override {
+        auto now = std::time(nullptr);
+        std::tm local{};
+        localtime_r(&now,&local);
+        line.insert(0,std::format(L"{:02}:{:02}:{:02}  ",local.tm_hour,local.tm_min,local.tm_sec));
         std::lock_guard lock(log_mutex);
         if (history.size() >= 2000) history.pop_front();
         history.push_back(std::move(line));

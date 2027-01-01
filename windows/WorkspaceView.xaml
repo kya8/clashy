@@ -841,11 +841,45 @@
                                     </ListView.ItemTemplate>
                                 </ListView>
                             </Grid>
-                            <ListView x:Name="Lines" SelectionMode="None" AutomationProperties.Name="Messages">
+                            <ListView x:Name="Lines" SelectionMode="None" AutomationProperties.Name="Messages"
+                                      VerticalAlignment="Bottom" Padding="4">
+                                <ListView.Resources>
+                                    <ResourceDictionary>
+                                        <ResourceDictionary.ThemeDictionaries>
+                                            <ResourceDictionary x:Key="Light">
+                                                <Color x:Key="LogBlue">#0067C0</Color>
+                                                <Color x:Key="LogOrange">#B44C00</Color>
+                                                <Color x:Key="LogRed">#C42B1C</Color>
+                                            </ResourceDictionary>
+                                            <ResourceDictionary x:Key="Default">
+                                                <Color x:Key="LogBlue">#70B7FF</Color>
+                                                <Color x:Key="LogOrange">#FFAA56</Color>
+                                                <Color x:Key="LogRed">#FF8585</Color>
+                                            </ResourceDictionary>
+                                        </ResourceDictionary.ThemeDictionaries>
+                                        <SolidColorBrush x:Key="NormalLevel" Color="{ThemeResource LogBlue}" />
+                                        <SolidColorBrush x:Key="WarningLevel" Color="{ThemeResource LogOrange}" />
+                                        <SolidColorBrush x:Key="ErrorLevel" Color="{ThemeResource LogRed}" />
+                                    </ResourceDictionary>
+                                </ListView.Resources>
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0" />
+                                        <Setter Property="MinHeight" Value="0" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="FontFamily" Value="Consolas" />
+                                        <Setter Property="FontSize" Value="12" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="13"
-                                                   IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                        <Grid ColumnDefinitions="75,59,*" ColumnSpacing="11" Padding="7,5"
+                                              DataContextChanged="log_row">
+                                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" />
+                                            <TextBlock Grid.Column="2" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                        </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>

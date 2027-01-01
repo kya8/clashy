@@ -107,8 +107,10 @@ struct App {
     bool target_cards{};
     wstring selected_group;
     std::optional<Options> form_settings;
-    GtkWidget* log_view{}, *follow{}, *level{}, *log_search{};
+    GtkWidget* log_pane{}, *log_empty{}, *follow{}, *level{}, *log_search{};
     std::vector<wstring> log;
+    std::vector<size_t> visible_log;
+    Ref<GtkStringList> log_model;
     GtkWidget* previous{}, *next{}, *page_number{}, *session_count{}, *close_filtered{};
     Ref<GtkStringList> rule_model, session_model;
     RulePage rules;
@@ -148,7 +150,7 @@ struct App {
     void edit(Subscription);
     void edit(Overwrite);
     void setup_live();
-    void render_log();
+    void render_log(size_t first = 0);
     void render_rules(RulePage);
     void render_sessions(SessionRows);
     void render_totals(Traffic const&);

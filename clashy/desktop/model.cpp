@@ -158,6 +158,30 @@ RulePage RuleBrowser::page(RuleQuery const& query) {
     return {info, std::move(rows)};
 }
 
+LogEntry::LogEntry(wstring_view line) : time(line.substr(0, 8)) {
+    constexpr auto level_key = L" level="sv, message_key = L" msg="sv;
+    auto start = line.find(level_key);
+    auto msg = line.find(message_key);
+    if (start == line.npos || msg == line.npos || start + level_key.size() >= msg) {
+        level = L"CORE";
+        message = line.substr(10);
+        return;
+    }
+    start += level_key.size();
+    level = line.substr(start, msg - start);
+    if (level == L"warn") level = L"warning";
+    if (level == L"fatal" || level == L"panic") level = L"error";
+    for (auto& ch : level) {
+        if (ch >= L'a' && ch <= L'z') ch -= L'a' - L'A';
+    }
+    message = line.substr(msg + message_key.size());
+}
+
+bool LogEntry::matches_level(int selected) const {
+    constexpr std::array levels{L""sv, L"DEBUG"sv, L"INFO"sv, L"WARNING"sv, L"ERROR"sv, L"CORE"sv};
+    return selected <= 0 || level == levels.at(selected);
+}
+
 void Traffic::measure_since(Traffic const& previous) {
     if (previous.time == std::chrono::steady_clock::time_point{}) return;
     auto seconds = std::chrono::duration<double>(time - previous.time).count();

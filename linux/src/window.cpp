@@ -419,8 +419,10 @@ void App::receive(Update update, SessionRows rows) {
     }
     if (update.rules) render_rules(std::move(*update.rules));
     if (update.log && log != *update.log) {
+        // Keep existing rows and text selection when new lines arrive.
+        auto first = std::ranges::starts_with(*update.log,log) ? log.size() : 0;
         log = std::move(*update.log);
-        render_log();
+        render_log(first);
     }
 }
 }
