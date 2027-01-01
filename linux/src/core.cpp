@@ -148,13 +148,18 @@ class Core final : public CoreBackend {
     void verify_tun();
     void replace_tun(string_view yaml);
 
-    void read_logs(int fd, std::stop_token token) {
+    void read_logs(int fd) {
         string pending;
         char bytes[8192];
-        pollfd pipe{fd, POLLIN, 0};
-        while (!token.stop_requested()) {
-            if (poll(&pipe, 1, 1000) <= 0) continue;
+        pollfd fds[]{{pid_fd.value, POLLIN, 0}, {fd, POLLIN, 0}};
+        for (;;) {
+            if (poll(fds, std::size(fds), -1) < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (!(fds[1].revents & POLLIN)) break;
             auto n = read(fd, bytes, sizeof(bytes));
+            if (n < 0 && errno == EINTR) continue;
             if (n <= 0) break;
             pending.append(bytes, n);
             size_t begin{};
@@ -166,6 +171,8 @@ class Core final : public CoreBackend {
             }
             pending.erase(0, begin);
             if (pending.size() > 65536) pending.clear();
+            // Drain a closed pipe, but don't follow inherited writers after core exit.
+            if (fds[0].revents && !(fds[1].revents & POLLHUP)) break;
         }
         if (!pending.empty()) record(wide(pending));
     }
@@ -316,8 +323,8 @@ void Core::launch(string const& config, int descriptor) {
     error.check();
     writer.reset();
     pid_fd.reset(checked(syscall(SYS_pidfd_open,child,0)));
-    reader = std::jthread([this, fd=std::move(output)](std::stop_token token) {
-        try { read_logs(fd.value,token); } catch (...) {}
+    reader = std::jthread([this, fd=std::move(output)] {
+        try { read_logs(fd.value); } catch (...) {}
     });
     auto deadline = std::chrono::steady_clock::now() + 45s;
     pollfd fd{pid_fd.value, POLLIN, 0};
@@ -337,8 +344,8 @@ void Core::terminate() noexcept {
     if (pid_fd.value < 0 || poll(&fd,1,3000) <= 0) kill(child,SIGKILL);
     while (waitpid(child,nullptr,0)<0 && errno==EINTR) {}
     child = 0;
-    pid_fd.reset();
     reader = {};
+    pid_fd.reset();
 }
 
 void Core::stop_tunnel() noexcept {
