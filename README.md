@@ -19,10 +19,11 @@ Clashy is a native Clash client for macOS 27+, Windows 11, and GNU/Linux.
 - Powerful overwrite functionality to override upstream configuration with a
   series of simple YAML overlays or arbitrary JavaScript functions.
 - Special care is taken to deliver snappy UI controls while keeping background
-  resource usage to a minimum. CPU usage stays at __0.0%__ when the app window
-  is closed.
-- Highly optimized TUN implementation for the best performance, while allowing
-  the Clash core process to run __unprivileged__, on all 3 platforms.
+  resource usage to a minimum. CPU usage of Clashy stays at __0.0%__ when the
+  app window is not shown.
+- __Highly optimized, custom TUN implementation__ achieves best-in-class performance
+  (compared with the native TUN mode of Clash), while keeping the Clash core
+  process __unprivileged__ on all three platforms.
 
 # Installation
 
@@ -49,10 +50,10 @@ Visual C++ runtime.
 
 ## Linux (AMD64 or ARM64)
 
-The release tarball bundles a core and all dependencies, so it should work on
-any Linux desktop system with recent __glibc__.
-Extract it to a stable location, run `integrate.sh` to setup desktop
-integration, and it should appear in your application launcher.
+The release tarball contains a core and bundles all dependencies, so it _should_
+work on any Linux desktop system with recent __glibc__.
+Extract it to a stable location, run `integrate.sh` to set up desktop
+integrations, and Clashy should appear in your application launcher.
 
 # Getting started
 
@@ -75,6 +76,5 @@ Copyright (c) 2026 kya8
 Clashy is licensed under the GNU General Public License, version 3 only
 ([GPL-3.0-only](LICENSE)).
 
-The bundled Mihomo core is licensed under GPLv3. Its license and dependency
-notices are in `Contents/Resources/Core/` on macOS, `Core/` on Windows, and
-`core/` on Linux. See the release notes for source links.
+The bundled Mihomo core is licensed under GPLv3.
+See the release notes for source links.
