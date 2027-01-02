@@ -164,13 +164,25 @@ struct RefreshFailure {
     wstring message;
 };
 
+struct TunHelper {
+    bool installed{};
+    wstring version;
+
+    wstring status() const {
+        if (!installed) return L"TUN helper not installed";
+        if (version.empty()) return L"TUN helper installed · Version unavailable";
+        return L"TUN helper " + version;
+    }
+};
+
 struct State {
     Settings settings;
     CoreStatus status;
     ProxyCatalog proxies;
     bool running{}, proxy{}, refreshing{}, failed{};
-    bool tun{}, tun_helper_installed{};
-    wstring tun_transition, tun_error;
+    bool tun{};
+    TunHelper tun_helper;
+    wstring tun_transition, tun_error, tun_helper_result;
     wstring transition;
     std::optional<size_t> rule_count;
     bool login{}, binary_available{}, bundled_core_available{};

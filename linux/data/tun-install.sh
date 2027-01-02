@@ -15,6 +15,8 @@ exec 9>/run/clashy-tun.lock
 flock -n 9 || fail "Stop TUN before changing the helper."
 case "$1" in
     install)
+        version=${3%%" · "*}
+        case "$version" in ''|*[[:cntrl:]]*) fail "Invalid TUN helper version." ;; esac
         for dir in /usr/local /usr/local/libexec; do
             if [ ! -e "$dir" ]; then mkdir "$dir"; fi
             [ ! -L "$dir" ] && [ "$(stat -c %u "$dir")" = 0 ] &&
@@ -40,6 +42,7 @@ POLICY
 Name=$name
 Exec=$helper $PKEXEC_UID
 User=root
+X-Clashy-Version=$version
 SERVICE
         mv -fT "$tmp" "$helper"
         mv -fT "$policy.new" "$policy"

@@ -220,7 +220,7 @@ struct Client::Worker {
         }
         state.tun_transition.clear();
         state.tun_error = L"TUN is off. " + reason;
-        state.tun_helper_installed = tun_helper_installed();
+        state.tun_helper = tun_helper_status();
         core.record(state.tun_error);
         notice.error = state.tun_error;
         announce(notice);
@@ -238,7 +238,7 @@ struct Client::Worker {
         publish(std::move(update));
         try {
             attach_tun(enable, previous_mode);
-            if (enable) state.tun_helper_installed = true;
+            if (enable) state.tun_helper = tun_helper_status();
             state.tun_transition.clear();
             core.record(enable ? L"Enabled TUN" : L"Disabled TUN");
         } catch (...) {
@@ -458,7 +458,7 @@ struct Client::Worker {
             save();
         }
         state.login = login_enabled();
-        state.tun_helper_installed = tun_helper_installed();
+        state.tun_helper = tun_helper_status();
         bool resume = state.settings.resume;
         initial.completed = !resume;
         announce(initial);
@@ -564,6 +564,7 @@ struct Client::Worker {
             }
             if (work.action) {
                 active_reply = std::move(work.reply);
+                state.tun_helper_result.clear();
                 update.completed = true;
                 try {
                     work.action(*this);
@@ -720,11 +721,26 @@ Client::Job Client::set_tun(bool enabled) {
 
 Client::Job Client::manage_tun(bool install) {
     return [install](Worker& w) {
+        auto& helper = w.state.tun_helper;
+        auto& result = w.state.tun_helper_result;
         if (w.state.tun) throw runtime_error("Turn off TUN before changing the helper.");
-        manage_tun_helper(install);
-        w.state.tun_helper_installed = tun_helper_installed();
+        bool update = install && helper.installed;
+        try {
+            manage_tun_helper(install);
+        } catch (...) {
+            // An installer may replace the helper before a later step fails.
+            helper = tun_helper_status();
+            auto action = !install ? "remove" : update ? "update" : "install";
+            throw runtime_error(std::format("Could not {} the TUN helper. {}", action, utf8(error_text())));
+        }
+        helper = tun_helper_status();
+        if (install && (!helper.installed || helper.version.empty()))
+            throw runtime_error("Could not verify the installed TUN helper version.");
+        if (!install && helper.installed)
+            throw runtime_error("The TUN helper is still installed.");
         w.state.tun_error.clear();
-        w.core.record(install ? L"Installed the TUN helper" : L"Removed the TUN helper");
+        result = !install ? L"TUN helper removed." : update ? L"TUN helper updated." : L"TUN helper installed.";
+        w.core.record(result);
     };
 }
 

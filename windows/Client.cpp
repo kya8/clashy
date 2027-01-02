@@ -8,10 +8,19 @@ namespace clashy {
 fs::path settings_path() { return data_path() / L"settings.json"; }
 fs::path proxy_path() { return data_path() / L"proxy-backup.json"; }
 fs::path subscription_path() { return data_path() / L"subscriptions"; }
-bool tun_helper_installed() {
+TunHelper tun_helper_status() {
     using Service = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&CloseServiceHandle)>;
     Service manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), CloseServiceHandle);
-    return manager && Service(OpenServiceW(manager.get(), L"ClashyTun", SERVICE_QUERY_STATUS), CloseServiceHandle);
+    if (!manager) return {};
+    constexpr auto name = L"ClashyTun";
+    Service service(OpenServiceW(manager.get(), name, SERVICE_QUERY_STATUS), CloseServiceHandle);
+    if (!service) return {};
+    constexpr auto prefix = L"Clashy TUN Helper "sv;
+    wchar_t display[257]{};
+    DWORD size = std::size(display);
+    if (!GetServiceDisplayNameW(manager.get(), name, display, &size) || !wstring_view(display).starts_with(prefix))
+        return {true, {}};
+    return {true, display + prefix.size()};
 }
 fs::path native_path(wstring const& path) { return path; }
 bool is_executable(fs::path const& path) { std::error_code ec; return fs::is_regular_file(path, ec); }

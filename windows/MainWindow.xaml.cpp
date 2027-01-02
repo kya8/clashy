@@ -39,7 +39,7 @@ void MainWindow::submit(Client::Job action) {
 
 void MainWindow::toggle_tun() {
     if (pending || !state.running || !state.tun_transition.empty()) return;
-    if (state.tun || state.tun_helper_installed) return submit(Client::set_tun(!state.tun));
+    if (state.tun || state.tun_helper.installed) return submit(Client::set_tun(!state.tun));
     auto consent = MessageBoxW(hwnd,
         L"Install the Clashy helper and turn on TUN?\n\n"
         L"Windows will ask for administrator approval to install the service. "

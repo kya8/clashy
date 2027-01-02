@@ -13,6 +13,7 @@ using Json = nlohmann::json;
 constexpr auto service = "io.github.kya8.Clashy.Tun";
 constexpr auto path = "/io/github/kya8/Clashy/Tun";
 constexpr auto resource = "/io/github/kya8/Clashy/tun-install.sh";
+constexpr auto helper = "/usr/local/libexec/clashy-tun";
 using Bytes = std::unique_ptr<GBytes,decltype(&g_bytes_unref)>;
 
 string network_settings(Json const& tun) {
@@ -47,8 +48,12 @@ string network_settings(Json const& tun) {
 }
 }
 
-bool tun_helper_installed() {
-    return access("/usr/local/libexec/clashy-tun",X_OK) == 0;
+TunHelper tun_helper_status() {
+    if (access(helper,X_OK) != 0) return {};
+    auto file = std::format("/usr/share/dbus-1/system-services/{}.service",service);
+    std::unique_ptr<GKeyFile,decltype(&g_key_file_unref)> info(g_key_file_new(),g_key_file_unref);
+    if (!g_key_file_load_from_file(info.get(),file.c_str(),G_KEY_FILE_NONE,nullptr)) return {true,{}};
+    return {true,wide(take(g_key_file_get_value(info.get(),"D-BUS Service","X-Clashy-Version",nullptr)))};
 }
 
 void manage_tun_helper(bool install) {
@@ -56,28 +61,27 @@ void manage_tun_helper(bool install) {
     Bytes script(g_resources_lookup_data(resource,G_RESOURCE_LOOKUP_FLAGS_NONE,error),g_bytes_unref);
     error.check();
     auto source = string(static_cast<const char*>(g_bytes_get_data(script.get(),nullptr)),g_bytes_get_size(script.get()));
-    Bytes input(nullptr,g_bytes_unref);
+    // A rejected authorization can close a stdin pipe before the helper is sent,
+    // masking the installer's error with a broken pipe.
+    Ref<GSubprocessLauncher> launcher(g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDERR_PIPE));
     if (install) {
         auto file = fs::read_symlink("/proc/self/exe").parent_path() / "clashy-tun";
-        auto mapped = g_mapped_file_new(file.c_str(),false,error);
-        error.check();
-        input.reset(g_mapped_file_get_bytes(mapped));
-        g_mapped_file_unref(mapped);
+        g_subprocess_launcher_set_stdin_file_path(launcher.get(),file.c_str());
     }
-    auto flags = GSubprocessFlags(G_SUBPROCESS_FLAGS_STDERR_PIPE | (install ? G_SUBPROCESS_FLAGS_STDIN_PIPE : 0));
-    Ref<GSubprocess> task(g_subprocess_new(flags,error,"/usr/bin/pkexec","--disable-internal-agent",
-        "/bin/sh","-c",source.c_str(),"clashy-tun",install ? "install" : "remove",CLASHY_TUN_HASH,nullptr));
+    Ref<GSubprocess> task(g_subprocess_launcher_spawn(launcher.get(),error,"/usr/bin/pkexec","--disable-internal-agent",
+        "/bin/sh","-c",source.c_str(),"clashy-tun",install ? "install" : "remove",
+        CLASHY_TUN_HASH,CLASHY_REVISION,nullptr));
     error.check();
     GBytes* message{};
-    g_subprocess_communicate(task.get(),input.get(),nullptr,nullptr,&message,error);
+    g_subprocess_communicate(task.get(),nullptr,nullptr,nullptr,&message,error);
     Bytes output(message,g_bytes_unref);
     error.check();
     if (!g_subprocess_get_successful(task.get())) {
         if (g_subprocess_get_if_exited(task.get()) && g_subprocess_get_exit_status(task.get()) == 126)
-            throw runtime_error("TUN helper authorization was cancelled.");
+            throw runtime_error("Administrator approval was cancelled.");
         if (output && g_bytes_get_size(output.get()))
             throw runtime_error(string(static_cast<const char*>(g_bytes_get_data(output.get(),nullptr)),g_bytes_get_size(output.get())));
-        throw runtime_error("Could not manage the TUN helper. Check administrator authorization.");
+        throw runtime_error("Check administrator authorization.");
     }
 }
 
@@ -87,7 +91,7 @@ TunSession::~TunSession() {
 
 int TunSession::prepare(Json const& tun) {
     auto settings = network_settings(tun);
-    if (!tun_helper_installed())
+    if (access(helper,X_OK) != 0)
         throw runtime_error("Install the TUN helper in Settings → TUN, then try again.");
     Error error;
     auto address = take(g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SYSTEM,nullptr,error));

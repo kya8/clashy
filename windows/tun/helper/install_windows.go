@@ -17,6 +17,8 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
+var version = "Local"
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -241,7 +243,7 @@ func manage(user *owner) error {
 		return err
 	}
 	config := mgr.Config{
-		DisplayName: "Clashy TUN Helper", StartType: mgr.StartManual,
+		DisplayName: "Clashy TUN Helper " + version, StartType: mgr.StartManual,
 		ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, ErrorControl: mgr.ErrorNormal,
 	}
 	creating := service == nil

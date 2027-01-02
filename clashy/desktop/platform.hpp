@@ -34,7 +34,7 @@ void write_settings(fs::path const&, Settings const&);
 std::string fetch(wstring const& source, bool directly);
 wstring bypass_patterns(wstring const& text);
 void manage_tun_helper(bool install);
-bool tun_helper_installed();
+TunHelper tun_helper_status();
 
 class SystemProxy {
 public:

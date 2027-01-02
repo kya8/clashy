@@ -165,7 +165,8 @@ function Build-App([switch] $Installer) {
 
 $helper = "$PSScriptRoot/build/windows/tun/$Arch-$([guid]::NewGuid())"
 try {
-    & "$PSHOME/pwsh.exe" -NoProfile -File "$PSScriptRoot/windows/prepare-core.ps1" $helper $Arch -Helper
+    & "$PSHOME/pwsh.exe" -NoProfile -File "$PSScriptRoot/windows/prepare-core.ps1" $helper $Arch `
+        -HelperVersion ($revision.Split(' ')[0])
     if ($Mode -ne 'unsigned' -or $Format -ne 'msi') { Build-App }
     if ($Mode -eq 'unsigned' -and $Format -ne 'zip') { Build-App -Installer }
 } finally {

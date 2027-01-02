@@ -132,7 +132,7 @@ void App::set_tun(bool enabled) {
             if (!error.empty()) warn(utf8(error));
         });
     };
-    if (!enabled || state.tun_helper_installed) return client->submit(Client::set_tun(enabled),complete);
+    if (!enabled || state.tun_helper.installed) return client->submit(Client::set_tun(enabled),complete);
     if (!shown) open();
     auto dialog = adw_alert_dialog_new("Install the TUN helper?",
         "Clashy needs administrator approval to set up the tunnel and its routes. Enabling TUN restarts the core.");

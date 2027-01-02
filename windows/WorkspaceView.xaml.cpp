@@ -350,7 +350,8 @@ void WorkspaceView::update_busy() {
     TunButton().IsEnabled(idle_tun && state.running);
     TunSwitch().IsEnabled(idle_tun && state.running);
     InstallTun().IsEnabled(idle_tun && !state.tun);
-    RemoveTun().IsEnabled(idle_tun && !state.tun && state.tun_helper_installed);
+    RemoveTun().IsEnabled(idle_tun && !state.tun && state.tun_helper.installed);
+    TunHelperResult().Text(ready ? state.tun_helper_result : L"");
     Mode().IsEnabled(ready && state.running);
     RefreshAll().IsEnabled(ready && !state.refreshing && !state.settings.subscriptions.empty());
     RefreshingAll().IsActive(state.refreshing);
@@ -407,10 +408,11 @@ void WorkspaceView::update_status(bool completed, bool failed, bool options_chan
     TunSwitch().IsOn(state.tun);
     TunIssue().Message(state.tun_error);
     TunIssue().IsOpen(!state.tun_error.empty());
-    TunHelperStatus().Text(state.tun_helper_installed ?
-        L"The TUN helper is installed. Turn off TUN before updating or removing it." :
+    TunHelperStatus().Text(state.tun_helper.status());
+    TunHelperHint().Text(state.tun_helper.installed ?
+        L"Turn off TUN before updating or removing the helper. Administrator approval is required." :
         L"Install the helper to use TUN. This requires administrator approval. The core runs under your account.");
-    InstallTun().Content(box_value(hstring(state.tun_helper_installed ? L"Update Helper" : L"Install Helper")));
+    InstallTun().Content(box_value(hstring(state.tun_helper.installed ? L"Update Helper" : L"Install Helper")));
     Automation::AutomationProperties::SetName(ProxyButton(), ProxyState().Text());
     Automation::AutomationProperties::SetName(CoreButton(), CoreAction().Text());
     ProxyIcon().Glyph(state.proxy ? L"\uE73E" : L"\uEA3A");

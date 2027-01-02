@@ -371,31 +371,43 @@ void App::preferences() {
     list = group(form.body,"TUN");
     auto enable_tun = add_check("Enable TUN when the Clash core starts",p.enable_tun);
     auto show_tun_button = add_check("Always show the TUN button in the toolbar",p.show_tun_button);
+    auto status = label("");
+    gtk_label_set_selectable(GTK_LABEL(status),true);
+    add(list,status);
     auto actions = row();
     auto install = gtk_button_new();
     auto remove = gtk_button_new_with_label("Remove Helper…");
-    auto update = [=,this](bool installed) {
-        gtk_button_set_label(GTK_BUTTON(install),installed ? "Update Helper…" : "Install Helper…");
-        gtk_widget_set_visible(remove,installed);
+    auto result = label("","success");
+    auto update = [=,this] {
+        auto const& helper = state.tun_helper;
+        set_label(status,utf8(helper.status()));
+        set_label(result,utf8(state.tun_helper_result));
+        gtk_button_set_label(GTK_BUTTON(install),helper.installed ? "Update Helper…" : "Install Helper…");
+        gtk_widget_set_visible(remove,helper.installed);
         gtk_widget_set_sensitive(actions,!state.tun && state.tun_transition.empty());
     };
     for (auto control : {install,remove}) {
         add(actions,control);
-        on(control,"clicked",[this,actions,update,enable=control==install] {
+        on(control,"clicked",[this,list,actions,result,update,enable=control==install] {
             gtk_widget_set_sensitive(actions,false);
-            g_object_ref(actions);
-            client->submit(Client::manage_tun(enable),[this,actions,update,enable](wstring error) {
-                post([this,actions,update,enable,error=std::move(error)] {
-                    Ref<GtkWidget> guard(actions);
-                    update(error.empty() ? enable : state.tun_helper_installed);
+            set_label(result,"");
+            g_object_ref(list);
+            client->submit(Client::manage_tun(enable),[this,list,update](wstring error) {
+                post([this,list,update,error=std::move(error)] {
+                    Ref<GtkWidget> guard(list);
+                    update();
                     if (!error.empty()) warn(utf8(error));
                 });
             });
         });
     }
-    update(state.tun_helper_installed);
+    update();
+    add(actions,expand(result));
     add(list,actions);
-    add(list,label("Stop TUN before changing the helper. Administrator approval is required.","dim-label"));
+    auto hint = label("Stop TUN before changing the helper. Administrator approval is required.","dim-label");
+    gtk_label_set_ellipsize(GTK_LABEL(hint),PANGO_ELLIPSIZE_NONE);
+    gtk_label_set_wrap(GTK_LABEL(hint),true);
+    add(list,hint);
     list = group(form.body,"Sidebar");
     std::map<GtkWidget*,std::pair<wstring,GtkWidget*>> entries;
     for (auto const& key : p.sidebar) {
