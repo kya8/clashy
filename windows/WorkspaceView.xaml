@@ -415,7 +415,6 @@
                                     <TextBlock Text="Launch Clashy at login" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <ToggleSwitch Grid.Column="1" x:Name="Login" AutomationProperties.Name="Launch Clashy at login" />
                                 </Grid>
-                                <HyperlinkButton NavigateUri="ms-settings:startupapps" Content="Open Startup Apps settings" />
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                                     <TextBlock Text="Always launch minimized" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <ToggleSwitch Grid.Column="1" x:Name="Minimized" AutomationProperties.Name="Always launch minimized" />
