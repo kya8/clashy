@@ -17,7 +17,7 @@ GtkWidget* table(GtkStringList* model) {
     return view;
 }
 
-void add_column(GtkWidget* table, const char* title, int width, auto cell) {
+GtkColumnViewColumn* add_column(GtkWidget* table, const char* title, int width, auto cell) {
     auto factory = gtk_signal_list_item_factory_new();
     on<void,GtkListItem*>(factory,"bind",[cell](GtkListItem* item) {
         auto w = cell(gtk_list_item_get_position(item));
@@ -28,7 +28,8 @@ void add_column(GtkWidget* table, const char* title, int width, auto cell) {
     gtk_column_view_column_set_expand(column,width < 0);
     gtk_column_view_column_set_resizable(column,true);
     gtk_column_view_append_column(GTK_COLUMN_VIEW(table),column);
-    g_object_unref(column);
+    g_object_unref(column); // The view owns the column.
+    return column;
 }
 
 GtkWidget* cell(wstring const& value) {
@@ -118,22 +119,6 @@ void App::setup_live() {
         { std::lock_guard lock(filter_mutex); filter.filter = std::move(text); }
         observe(false);
     }));
-    auto sort = choice({"Destination","Download","Upload","Process","Route","Received","Sent"},1);
-    on<void,GParamSpec*>(sort,"notify::selected",[this,sort](auto) {
-        { std::lock_guard lock(filter_mutex); filter.sort = Column(index_of(sort)); }
-        observe(false);
-    });
-    add(top,sort);
-    auto order = gtk_toggle_button_new();
-    gtk_button_set_icon_name(GTK_BUTTON(order),"view-sort-descending-symbolic");
-    gtk_widget_set_tooltip_text(order,"Reverse order");
-    on(order,"toggled",[this,order] {
-        auto up = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(order));
-        gtk_button_set_icon_name(GTK_BUTTON(order),up ? "view-sort-ascending-symbolic" : "view-sort-descending-symbolic");
-        { std::lock_guard lock(filter_mutex); filter.descending = !up; }
-        observe(false);
-    });
-    add(top,order);
     add(top,close_filtered = button("Close Matches",[this] {
         std::vector<wstring> ids;
         for (auto i : sessions.visible) ids.push_back(sessions.traffic->rows.at(i).id);
@@ -144,27 +129,50 @@ void App::setup_live() {
             [this](bool yes) { if (yes) submit(Client::close_all()); });
     }));
     session_model.reset(gtk_string_list_new(nullptr));
-    view = table(session_model.get());
+    view = style(table(session_model.get()),"data-table");
     auto session = [this](size_t i) -> Connection const& {
         return sessions.traffic->rows.at(sessions.visible.at(i));
     };
-    add_column(view,"",54,[this,session](auto i) {
+    add_column(view,"",38,[this,session](auto i) {
         return icon_button("window-close-symbolic","Close connection",[this,id=session(i).id] {
             submit(Client::close_connections({id}));
         });
     });
-    add_column(view,"Destination",-200,[session](auto i) {
+
+    // GTK tracks header clicks and arrows. Traffic::visible sorts the snapshot on the worker.
+    Ref<GtkCustomSorter> header_sorter(gtk_custom_sorter_new(nullptr,nullptr,nullptr));
+    std::map<GtkColumnViewColumn*,Column> keys;
+    auto sortable = [&](Column key, const char* title, int width, auto bind) {
+        auto column = add_column(view,title,width,bind);
+        keys.emplace(column,key);
+        gtk_column_view_column_set_sorter(column,GTK_SORTER(header_sorter.get()));
+        if (key == filter.sort)
+            gtk_column_view_sort_by_column(GTK_COLUMN_VIEW(view),column,
+                filter.descending ? GTK_SORT_DESCENDING : GTK_SORT_ASCENDING);
+    };
+    sortable(Column::destination,"Destination",-162,[session](auto i) {
         auto& c = session(i);
         auto result = cell(c.host);
         gtk_widget_set_tooltip_text(result,utf8(c.host+L":"+c.port+L" · "+c.network+L"\n"+c.rule).c_str());
         return result;
     });
-    add_column(view,"Download",115,[session](auto i) { return cell(bytes(session(i).download)+L"/s"); });
-    add_column(view,"Upload",115,[session](auto i) { return cell(bytes(session(i).upload)+L"/s"); });
-    add_column(view,"Process",125,[session](auto i) { return cell(session(i).process); });
-    add_column(view,"Route",185,[session](auto i) { return cell(session(i).route); });
-    add_column(view,"Received",106,[session](auto i) { return cell(bytes(session(i).received)); });
-    add_column(view,"Sent",106,[session](auto i) { return cell(bytes(session(i).sent)); });
+    sortable(Column::download,"Download",100,[session](auto i) { return cell(bytes(session(i).download)+L"/s"); });
+    sortable(Column::upload,"Upload",100,[session](auto i) { return cell(bytes(session(i).upload)+L"/s"); });
+    sortable(Column::process,"Process",100,[session](auto i) { return cell(session(i).process); });
+    sortable(Column::route,"Route",134,[session](auto i) { return cell(session(i).route); });
+    sortable(Column::received,"Received",92,[session](auto i) { return cell(bytes(session(i).received)); });
+    sortable(Column::sent,"Sent",82,[session](auto i) { return cell(bytes(session(i).sent)); });
+    auto sorter = GTK_COLUMN_VIEW_SORTER(gtk_column_view_get_sorter(GTK_COLUMN_VIEW(view)));
+    on<void,GtkSorterChange>(sorter,"changed",[this,sorter,keys=std::move(keys)](auto) {
+        auto column = gtk_column_view_sorter_get_primary_sort_column(sorter);
+        if (!column || !client) return;
+        {
+            std::lock_guard lock(filter_mutex);
+            filter.sort = keys.at(column);
+            filter.descending = gtk_column_view_sorter_get_primary_sort_order(sorter) == GTK_SORT_DESCENDING;
+        }
+        observe(false);
+    });
     add(widget("connections"),scroll(view,true));
     add(widget("connections"),session_count = style(label("","dim-label"),"footer"));
     render_sessions({});

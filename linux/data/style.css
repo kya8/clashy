@@ -39,5 +39,11 @@ textview.code { font-size: 10pt; padding: 12px; }
 .log-level { color: oklab(from var(--blue-3) var(--standalone-color-oklab)); }
 .log-level.warning { color: oklab(from var(--orange-3) var(--standalone-color-oklab)); }
 .log-level.error { color: var(--error-color); }
-columnview > listview > row { min-height: 35px; }
+columnview:not(.data-table) > listview > row { min-height: 35px; }
+columnview.data-table > header sort-indicator { color: var(--accent-color); }
+columnview.data-table > listview > row button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
 .navigation-sidebar row { min-height: 24px; padding: 5px 10px; font-size: 0.94em; }
